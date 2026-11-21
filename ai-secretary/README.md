@@ -6,7 +6,7 @@ Built on Hermes Agent (pinned v2026.9.24) with Claude Opus 5.5.
 
 **Setup:** [docs/SETUP_VM.md](docs/SETUP_VM.md) covers creating the VM on a Mac, Docker, keys, launch, verification, switch-over to the client's accounts and moving to his server.
 
-**No client data lives in this repo.** The client's glossary, sheet ID, branch IDs, report figures and recordings stay on the host under `data/`, `secrets/` and `stt/`, which git ignores. Examples and test data here are made up.
+**No client data lives in this repo.** The client's glossary, sheet ID, branch IDs, report figures and recordings stay on the host under `data/`, `secrets/` and `stt/`, which git ignores. Names, figures and task lists in the examples and tests are invented or anonymised.
 
 ## How it fits together
 
@@ -21,7 +21,7 @@ Owner (Telegram) ──► Hermes gateway ──► secretary agent (SOUL.md + s
 Hermes cron ──► fresh session per job ──► morning-plan / evening-summary / monthly-report
 ```
 
-- **Tools the agent has:** the two MCP servers, memory, skills and the scheduler. No shell, file, code, browser or web tools (`agent.disabled_toolsets`); checked with Hermes' own toolset resolver.
+- **Tools the agent has:** the task and report tools, memory, skills and, in chat only, the scheduler. No shell, file, code, browser or web tools (`agent.disabled_toolsets`). The tools are handed to the model directly, not through Hermes' tool-search bridge.
 - **Tasks** live in the sheet behind the task tool, never in agent memory. A capture is written to local SQLite and a retry queue before any network call, so an outage, a hung request or a restart cannot lose it.
 - **Reports** are counted in code. Client names and phones are dropped at the adapter, and the client ID becomes a salted hash used only for counting. The model sees totals per location and master.
 - **Fail closed:** a failure of any kind returns "unavailable" with no numbers. In live mode a booking record without a field the reports need fails the whole report and names the field.
@@ -73,7 +73,7 @@ Run a server by hand with mock data: copy `config/client.example.yaml` somewhere
 | Tool logic | unit tests (`pytest -q`), plus mutation checks that the review's tests fail when a fix is removed | pass |
 | Hermes sees the tools | `hermes mcp test tasks` / `booking_reports` with Hermes v0.21.5 (2026.9.24) and its MCP client 2.0 | connected, 11 and 4 tools |
 | Environment Hermes gives the tools | Hermes' own `_interpolate_env_vars` + `_build_safe_env` with an empty sheet ID, then a multi-call session in one server process | works local-only; an unset variable arrives as the literal `${NAME}` and is treated as "not set" |
-| Toolsets | Hermes' `_get_platform_tools` for `telegram` and `cron` | tasks, reports, memory, skills, scheduler; nothing else |
+| Tool surface | Hermes' own resolvers after MCP discovery, for a chat session and for a scheduled job | the model is handed the task and report tools, memory and skills, plus the scheduler in chat; nothing else, also when web, terminal, file or delegation are requested on top |
 | Config | `hermes config check` | version current, nothing to migrate |
 | Schedules | `scripts/create_cron.sh` against a real Hermes home, twice | five jobs with the right times, skills and failure target; the second run creates nothing |
 | Voice hook | Hermes' `transcribe_audio` with `stt.provider: local_command` calling `transcribe.sh` | transcript returned, glossary applied |
@@ -91,6 +91,7 @@ Run a server by hand with mock data: copy `config/client.example.yaml` somewhere
 - **Hand edits and offline changes.** If the owner edits a row by hand while the same task has a change waiting in the queue (Google was down), the queued row overwrites his edit when it is sent.
 - **Rows deleted by hand come back** the next time that task changes. To remove a task, ask the assistant to drop it.
 - **Reminders before timed tasks (S14) and message drafts (S15)** are not built. The idea brainstorm (S16, S17) is written but switched off.
+- **Scheduled messages can name a target chat.** The scheduler tool lets the agent set where a job's message goes. That scheduled messages reach only the owner rests on the persona rules and on Telegram refusing chats that never started the bot, not on configuration.
 - **Web access is off.** In Hermes a subagent can only use tools its parent has, so "web for the research subagent only" cannot be enforced by config. See `skills-p1/README.md`.
 - **A report for a finished period is frozen at first computation.** Attendance marked in YCLIENTS afterwards does not change it; `secretary-ops fixture-check` recomputes a month.
 - **Python dependencies are not pinned to exact versions** in the image build (`mcp>=1.2,<2`, `gspread>=6`, ...).

@@ -35,6 +35,13 @@ cron:
   allow_agent_scheduling: false     # scheduled runs cannot create more jobs (chat still can, for S9)
   # model: claude-sonnet-5-5        # day-30 review: move scheduled jobs to a cheaper model if needed
 
+# Hermes hides MCP tools behind a search bridge by default (tool_search / tool_call), which is
+# meant for agents with hundreds of tools. This agent has about twenty and they are its whole
+# job, so they are handed to the model directly.
+tools:
+  tool_search:
+    enabled: "off"
+
 mcp_servers:
   tasks:
     command: /usr/local/bin/secretary-tasks-mcp
