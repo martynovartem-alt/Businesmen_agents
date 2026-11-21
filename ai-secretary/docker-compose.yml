@@ -1,0 +1,26 @@
+# Run on the VM from the repo root (see docs/SETUP_VM.md):
+#   docker build -t hermes-agent:v2026.9.24 https://github.com/NousResearch/hermes-agent.git#v2026.9.24
+#   docker compose up -d --build
+#   docker compose logs -f
+services:
+  secretary:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        HERMES_IMAGE: hermes-agent:v2026.9.24
+    image: ai-secretary:local
+    container_name: ai-secretary
+    restart: unless-stopped          # restarts on failure and after a VM reboot
+    env_file: .env
+    environment:
+      HERMES_UID: ${HERMES_UID:-1000}  # owner of ./data on the VM (`id -u`)
+      HERMES_GID: ${HERMES_GID:-1000}
+    volumes:
+      - ./data/hermes:/opt/data        # HERMES_HOME: memory, sessions (run traces), logs, cron
+      - ./data/local:/data/local       # client.yaml, glossary.yaml, tasks.db, reports.db, audio
+      - ./secrets:/run/secrets:ro      # google-sa.json
+      - ./stt:/opt/stt:ro              # transcribe.cpp binary + GigaAM GGUF model
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}

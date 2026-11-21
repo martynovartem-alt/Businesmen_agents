@@ -1,0 +1,68 @@
+# Hermes profile config for the AI Secretary. Settings only — secrets live in .env.
+# Keys checked against the Hermes source at tag v2026.9.24 (hermes_cli/config_defaults.py).
+# After a Hermes upgrade run `hermes config check`.
+_config_version: 46                 # schema version of Hermes v2026.9.24: nothing to migrate on first start
+
+model:
+  provider: anthropic
+  default: claude-opus-5-5          # owner decision; reviewed at day 30 with token data
+
+timezone: Europe/Moscow             # cron expressions and "today" are read in this zone
+
+# --- tools ---------------------------------------------------------------
+# No shell, no file access, no code execution: the container is the boundary
+# and the profile is not a sandbox. Tasks and reports are MCP tools.
+agent:
+  disabled_toolsets: [terminal, file, code_execution, browser, web, delegation, image_gen, vision, tts]
+
+# Least privilege: the secretary holds tasks and report totals, so it gets no web access.
+# In Hermes a subagent can only use tools its parent has, so "web for the research
+# subagent only" is not something config can enforce: enabling it means the main
+# agent can browse too, and a delegate call without an explicit toolset list hands
+# the subagent tasks, reports and web together. See skills-p1/README.md before
+# turning research on.
+platform_toolsets:
+  telegram: [mcp-tasks, mcp-booking_reports, memory, skills, cronjob]
+  cron: [mcp-tasks, mcp-booking_reports, memory, skills]
+
+delegation:
+  # Kept strict for the day research is enabled: a subagent given toolsets=["web"]
+  # then gets web only, not the task and report tools.
+  inherit_mcp_toolsets: false
+  max_iterations: 40
+
+cron:
+  allow_agent_scheduling: false     # scheduled runs cannot create more jobs (chat still can, for S9)
+  # model: claude-sonnet-5-5        # day-30 review: move scheduled jobs to a cheaper model if needed
+
+mcp_servers:
+  tasks:
+    command: /usr/local/bin/secretary-tasks-mcp
+    env:
+      SECRETARY_CONFIG: "${SECRETARY_CONFIG}"
+      SECRETARY_SHEET_ID: "${SECRETARY_SHEET_ID}"
+      GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS}"
+    timeout: 60
+  booking_reports:
+    command: /usr/local/bin/secretary-reports-mcp
+    env:
+      SECRETARY_CONFIG: "${SECRETARY_CONFIG}"
+      SECRETARY_SHEET_ID: "${SECRETARY_SHEET_ID}"
+      GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS}"
+      YCLIENTS_MODE: "${YCLIENTS_MODE}"
+      YCLIENTS_PARTNER_TOKEN: "${YCLIENTS_PARTNER_TOKEN}"
+      YCLIENTS_USER_TOKEN: "${YCLIENTS_USER_TOKEN}"
+      YCLIENTS_CLIENT_SALT: "${YCLIENTS_CLIENT_SALT}"
+    timeout: 300                    # the monthly report reads a long history
+
+# --- voice -----------------------------------------------------------------
+# GigaAM-v3 through transcribe.cpp, run locally; command set in .env as
+# HERMES_LOCAL_STT_COMMAND (see .env.EXAMPLE). No audio leaves the host.
+stt:
+  enabled: true
+  provider: local_command
+  language: ru
+
+# --- skills ------------------------------------------------------------------
+# Core skills ship from git and are refreshed from the image on every start.
+# Review what the agent wrote itself weekly (docs/SETUP_VM.md, section 12).

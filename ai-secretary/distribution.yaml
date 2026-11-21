@@ -1,0 +1,41 @@
+name: ai-secretary
+version: "0.2.0"
+description: "Telegram secretary for a business owner: task capture, morning plan, evening summary, weekly digest, read-only YCLIENTS reports"
+hermes_requires: ">=0.21.0"
+license: "proprietary"
+env_requires:
+  - name: ANTHROPIC_API_KEY
+    description: "Model API key created only for this agent, with a monthly spend limit"
+    required: true
+  - name: TELEGRAM_BOT_TOKEN
+    description: "Bot token from @BotFather"
+    required: true
+  - name: TELEGRAM_ALLOWED_USERS
+    description: "Comma-separated numeric Telegram IDs: the owner (plus the operator during testing)"
+    required: true
+  - name: TELEGRAM_HOME_CHANNEL
+    description: "The owner's chat ID; scheduled messages are delivered here"
+    required: true
+  - name: SECRETARY_SHEET_ID
+    description: "Google Sheet ID for tasks and report copies (empty = local-only store)"
+    required: false
+    default: ""
+  - name: GOOGLE_APPLICATION_CREDENTIALS
+    description: "Path to the Google service-account JSON key inside the container"
+    required: false
+    default: ""
+  - name: YCLIENTS_MODE
+    description: "live | mock | blocked"
+    required: false
+    default: "mock"
+  - name: YCLIENTS_PARTNER_TOKEN
+    description: "YCLIENTS partner (application) token"
+    required: false
+    default: ""
+  - name: YCLIENTS_USER_TOKEN
+    description: "User token of the application's system user (no finance rights)"
+    required: false
+    default: ""
+  - name: YCLIENTS_CLIENT_SALT
+    description: "16+ random characters used to hash client IDs inside the report tool (needed in live mode)"
+    required: true

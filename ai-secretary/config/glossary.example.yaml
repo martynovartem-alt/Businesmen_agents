@@ -1,0 +1,18 @@
+# Names the assistant must spell right. Copied to /data/local/glossary.yaml on first start;
+# the real glossary is client data and lives only there, never in the repo.
+#
+# canonical = the correct spelling. variants = lower-case misspellings (4+ letters each) that
+# speech-to-text produces for that one name. Every variant is replaced by the canonical
+# name in every voice message, so never list an ordinary word or another person's name.
+# kind: system | brand | partner | supplier | place | master
+terms:
+  # The booking system. These variants are what gigaam-v3-e2e-rnnt-Q8_0 really produced
+  # for "YCLIENTS" on a Russian speaker's voice notes (checked 2026-11-21).
+  - canonical: YCLIENTS
+    variants: [юклайнс, реклайнс, реклайн, yuquince, юклайн, юклаенс, иклайнс, yclients, игрек клиентс, вай клаентс]
+    kind: system
+  # Add the client's own names below, for example:
+  # - canonical: Северный берег
+  #   variants: [северный брег]
+  #   kind: partner
+  # - {canonical: Алексей, variants: [], kind: master}

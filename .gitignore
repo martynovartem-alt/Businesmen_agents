@@ -1,0 +1,8 @@
+# Only the README and the agent folders are tracked. Anything else that ends up in a
+# working copy (keys, recordings, notes, client material) stays local and is never committed.
+/*
+!/.gitignore
+!/README.md
+!/ai-secretary/
+# A new agent gets its own folder and one more line here, for example:
+# !/another-agent/

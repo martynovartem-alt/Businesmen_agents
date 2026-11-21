@@ -1,0 +1,197 @@
+"""Operator commands (never exposed to the agent).
+
+  secretary-ops init-sheet             create tabs, headers and _meta in the configured sheet
+  secretary-ops sheet-test             write one test task, read it back, mark it dropped
+  secretary-ops yclients-check         list locations' staff and pull one day of bookings (live)
+  secretary-ops finance-refused        acceptance 7: the YCLIENTS user must be refused finance data
+  secretary-ops fixture-check          acceptance 5: compare a computed monthly report to a CSV
+  secretary-ops pii-scan <dir>         acceptance 6: search run traces for phone numbers / names
+  secretary-ops stats                  task-store success measures
+
+Run as root (`docker compose exec` does), these commands first switch to the user
+that owns the data folder. Otherwise the first `sheet-test` would create tasks.db
+owned by root and the assistant, which runs as an ordinary user, could no longer
+write to it.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+from .config import load_config
+from .sheets import open_workbook
+
+
+def drop_privileges(data_dir: Path) -> None:
+    """When started as root, become the owner of the data folder before touching any file in it."""
+    if not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return
+    st = data_dir.stat()
+    if st.st_uid == 0:
+        parent = data_dir.parent.stat()
+        if parent.st_uid == 0:
+            return  # everything here is root's (a development machine): nothing to protect
+        os.chown(data_dir, parent.st_uid, parent.st_gid)  # we just created it as root: hand it over
+        st = parent
+    os.setgroups([])
+    os.setgid(st.st_gid)
+    os.setuid(st.st_uid)
+    os.environ["HOME"] = str(data_dir)  # root's HOME is no longer writable
+
+
+def _engine(cfg, mode=None):
+    from .yclients.reports import ReportEngine
+    from .yclients.source import make_source
+    y = cfg.yclients
+    return ReportEngine(cfg, make_source(mode or y.mode, y.base_url, y.timeout_s, y.page_size))
+
+
+def cmd_init_sheet(cfg, a):
+    if not cfg.sheet_id:
+        sys.exit("SECRETARY_SHEET_ID is not set")
+    open_workbook(cfg.sheet_id, cfg.google_key_path).ensure_layout()
+    print("ok: tabs and headers are in place")
+
+
+def cmd_sheet_test(cfg, a):
+    from .tasks.store import TaskStore
+    if not cfg.sheet_id:
+        sys.exit("SECRETARY_SHEET_ID is not set")
+    s = TaskStore(cfg, open_workbook(cfg.sheet_id, cfg.google_key_path))
+    (t,) = s.add_tasks([{"text": "ТЕСТ: проверка связи, удалить"}])
+    print("written:", t.id, "sheet:", s.sheet_status)
+    s.update_task(t.id, status="dropped")
+    print(f"ok: {t.id} marked снята. Delete its row in the sheet by hand after checking.")
+
+
+def cmd_yclients_check(cfg, a):
+    from .yclients.source import make_source
+    y = cfg.yclients
+    src = make_source("live", y.base_url, y.timeout_s, y.page_size)
+    day = date.fromisoformat(a.day) if a.day else cfg.today() - timedelta(days=1)
+    for cid, name in y.companies.items():
+        staff = src.staff(cid)
+        bs = src.bookings(cid, day, day)
+        print(f"{cid} {name}: {len(staff)} masters, {len(bs)} bookings on {day}")
+        if bs:
+            b = bs[0]
+            print("   sample (no client data):", b.start, b.length_min, "min, attendance", b.attendance,
+                  "online" if b.online else "staff", f"{b.revenue:.0f} RUB", len(b.services), "services")
+
+
+def cmd_finance_refused(cfg, a):
+    """Acceptance 7. Passes only when every probe was really made and really refused."""
+    import httpx
+    from .config import env
+    y = cfg.yclients
+    partner, user = env("YCLIENTS_PARTNER_TOKEN"), env("YCLIENTS_USER_TOKEN")
+    if not y.companies:
+        sys.exit("no locations configured (yclients.companies in client.yaml): nothing was checked")
+    if not partner or not user:
+        sys.exit("YCLIENTS tokens are not set: nothing was checked")
+    headers = {"Authorization": f"Bearer {partner}, User {user}", "Accept": "application/vnd.yclients.v2+json"}
+    results = []
+    for cid in y.companies:
+        # finance endpoints to probe; adjust after reading the official docs
+        for path in (f"/transactions/{cid}", f"/accounts/{cid}", f"/reports/z_report/{cid}"):
+            try:
+                r = httpx.get(y.base_url + path, headers=headers, timeout=20)
+            except httpx.HTTPError as e:
+                results.append("inconclusive")
+                print(f"{path}: no answer ({type(e).__name__}) -> inconclusive")
+                continue
+            try:
+                body = r.json()
+            except ValueError:
+                body = None
+            if r.status_code in (401, 403) or (isinstance(body, dict) and body.get("success") is False
+                                                and r.status_code != 404):
+                verdict = "refused (good)"
+            elif r.status_code == 404:
+                verdict = "inconclusive (no such endpoint: check the path in the API docs)"
+            else:
+                verdict = "ALLOWED (bad)"
+            results.append(verdict.split()[0])
+            print(f"{path}: HTTP {r.status_code} -> {verdict}")
+    if "ALLOWED" in results:
+        sys.exit("FAIL: the YCLIENTS user can read finance data")
+    if "inconclusive" in results:
+        sys.exit("NOT PROVEN: some probes did not reach a finance endpoint; fix the paths and run again")
+    print("ok: every finance probe was refused")
+
+
+def cmd_fixture_check(cfg, a):
+    from .yclients.metrics import compare_to_fixture
+    fixture = {}
+    for r in csv.DictReader(open(a.csv, encoding="utf-8")):
+        fixture[r["master"]] = {"return_rate": float(r["return_rate"]), "fill_rate": float(r["fill_rate"]),
+                                "average_check": float(r["average_check"]), "new_clients": int(r["new_clients"])}
+    p = _engine(cfg).monthly(a.month, refresh=True)
+    if not p.get("available"):
+        sys.exit(f"report unavailable: {p.get('reason')}")
+    computed = {r["master"]: r for r in p["masters"]}
+    problems = compare_to_fixture(computed, fixture)
+    print(json.dumps({k: {kk: computed.get(k, {}).get(kk) for kk in fixture[k]} for k in fixture},
+                     ensure_ascii=False, indent=1))
+    if problems:
+        print("MISMATCHES:\n  " + "\n  ".join(problems))
+        sys.exit(1)
+    print("ok: within tolerances")
+
+
+PHONE = re.compile(r"(?:\+7|8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}")
+
+
+def cmd_pii_scan(cfg, a):
+    names = [n.strip() for n in open(a.names, encoding="utf-8")] if a.names else []
+    hits = 0
+    for p in Path(a.dir).rglob("*"):
+        if not p.is_file() or p.stat().st_size > 50_000_000:
+            continue
+        try:
+            text = p.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for m in PHONE.finditer(text):
+            hits += 1
+            print(f"{p}: phone-like {m.group(0)!r}")
+        for n in names:
+            if n and n in text:
+                hits += 1
+                print(f"{p}: client name {n!r}")
+    print("ok: nothing found" if not hits else f"{hits} hit(s) — review above (the owner's own words may contain numbers)")
+    sys.exit(1 if hits else 0)
+
+
+def cmd_stats(cfg, a):
+    from .tasks.store import TaskStore
+    wb = open_workbook(cfg.sheet_id, cfg.google_key_path) if cfg.sheet_id else None
+    print(json.dumps(TaskStore(cfg, wb).stats(a.days), ensure_ascii=False, indent=1))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="secretary-ops")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init-sheet")
+    sub.add_parser("sheet-test")
+    p = sub.add_parser("yclients-check"); p.add_argument("--day")
+    sub.add_parser("finance-refused")
+    p = sub.add_parser("fixture-check"); p.add_argument("--month", required=True); p.add_argument("--csv", required=True)
+    p = sub.add_parser("pii-scan"); p.add_argument("dir"); p.add_argument("--names")
+    p = sub.add_parser("stats"); p.add_argument("--days", type=int, default=30)
+    a = ap.parse_args()
+    cfg = load_config()
+    drop_privileges(cfg.data_dir)
+    {"init-sheet": cmd_init_sheet, "sheet-test": cmd_sheet_test, "yclients-check": cmd_yclients_check,
+     "finance-refused": cmd_finance_refused, "fixture-check": cmd_fixture_check,
+     "pii-scan": cmd_pii_scan, "stats": cmd_stats}[a.cmd](cfg, a)
+
+
+if __name__ == "__main__":
+    main()

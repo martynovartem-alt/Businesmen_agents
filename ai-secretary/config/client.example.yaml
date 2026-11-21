@@ -1,0 +1,27 @@
+# Client settings. In Docker this file lives at ./data/local/client.yaml on the VM
+# (/data/local/client.yaml in the container). Never commit the real file.
+client_name: client-1
+data_dir: /data/local/data            # tasks.db, reports.db
+glossary_path: /data/local/glossary.yaml
+timezone: Europe/Moscow
+language: ru
+
+# Google Sheet: the ID is the long part of the sheet URL between /d/ and /edit.
+# Usually set via SECRETARY_SHEET_ID in .env instead.
+sheet_id: ""
+
+yclients:
+  mode: mock               # live once tokens are in .env; "blocked" simulates an outage
+  base_url: https://api.yclients.com/api/v1
+  companies:               # branch (company) ID -> name shown in reports
+    # 123456: "Точка на Ленинском"
+    # 234567: "Точка на Профсоюзной"
+  timeout_s: 20
+  page_size: 200
+
+reports:
+  return_window_months: 2      # Y6: return rate over two months
+  other_window_months: 1       # other metrics over the last month
+  new_client_scope: business   # business | master  (to confirm with the client)
+  history_months: 24           # lookback for "first visit"
+  fill_rate_counts_no_shows: true
