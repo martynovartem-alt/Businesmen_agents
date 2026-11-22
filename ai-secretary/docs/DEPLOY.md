@@ -16,14 +16,14 @@ Commands in `old$` blocks run on the machine the assistant is leaving, `srv$` bl
 | CPU and memory | 2 cores, 4 GB | 8 GB while the Hermes image builds |
 | Disk | 20 GB free | images, speech model, backups |
 | Always on | yes | the bot uses long polling; a server that sleeps sends no morning plan |
-| Outbound HTTPS | `api.anthropic.com`, `api.telegram.org`, `sheets.googleapis.com`, `oauth2.googleapis.com`, `api.yclients.com` | plus GitHub, Docker Hub and huggingface.co during setup |
+| Outbound HTTPS | `openrouter.ai`, `api.telegram.org`, `sheets.googleapis.com`, `oauth2.googleapis.com`, `api.yclients.com` | plus GitHub, Docker Hub and huggingface.co during setup |
 | Inbound ports | none | no domain or certificate is needed |
 
 ### What you prepare (operator)
 
 | Item | Where | One per client? |
 |---|---|---|
-| Model API key with a monthly spend limit | console.anthropic.com | yes, so cost is measured per client |
+| OpenRouter API key with a credit limit | openrouter.ai/keys | yes, so cost is measured per client |
 | Telegram bot | @BotFather → `/newbot`, then `/setprivacy` → Enable | yes |
 | Your alert chat ID | a private group with you and the bot | yes |
 | Google service-account key (JSON) | Google Cloud → Service Accounts → Keys | one per client is safer |
@@ -141,7 +141,7 @@ srv$ (crontab -l 2>/dev/null; echo "30 3 * * * $HOME/Businesmen_agents/ai-secret
 
 | Variable | Value |
 |---|---|
-| `ANTHROPIC_API_KEY` | the key made for this client |
+| `OPENROUTER_API_KEY` | the key made for this client |
 | `TELEGRAM_BOT_TOKEN` | this client's bot |
 | `TELEGRAM_ALLOWED_USERS` | the client's numeric ID, plus yours for the first week |
 | `TELEGRAM_HOME_CHANNEL` | the client's numeric ID |

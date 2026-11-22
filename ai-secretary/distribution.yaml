@@ -4,8 +4,8 @@ description: "Telegram secretary for a business owner: task capture, morning pla
 hermes_requires: ">=0.21.0"
 license: "proprietary"
 env_requires:
-  - name: ANTHROPIC_API_KEY
-    description: "Model API key created only for this agent, with a monthly spend limit"
+  - name: OPENROUTER_API_KEY
+    description: "OpenRouter API key created only for this agent, with a credit limit"
     required: true
   - name: TELEGRAM_BOT_TOKEN
     description: "Bot token from @BotFather"

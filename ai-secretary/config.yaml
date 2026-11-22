@@ -4,8 +4,16 @@
 _config_version: 46                 # schema version of Hermes v2026.9.24: nothing to migrate on first start
 
 model:
-  provider: anthropic
-  default: claude-opus-5-5          # owner decision; reviewed at day 30 with token data
+  provider: openrouter              # key: OPENROUTER_API_KEY in .env
+  # Any OpenRouter model ID works here (openrouter.ai/models). "~...-latest" follows the newest
+  # version of a family. The model must support tool calling and at least 64K of context.
+  default: "~anthropic/claude-sonnet-latest"
+
+# Which companies behind OpenRouter may serve the requests. "deny" skips providers that may
+# store or train on the text: the owner's tasks and report totals pass through here.
+provider_routing:
+  data_collection: "deny"
+  # only: ["anthropic"]             # uncomment to pin one provider
 
 timezone: Europe/Moscow             # cron expressions and "today" are read in this zone
 
@@ -33,7 +41,7 @@ delegation:
 
 cron:
   allow_agent_scheduling: false     # scheduled runs cannot create more jobs (chat still can, for S9)
-  # model: claude-sonnet-5-5        # day-30 review: move scheduled jobs to a cheaper model if needed
+  # model: "~anthropic/claude-haiku-latest"   # day-30 review: move scheduled jobs to a cheaper model if needed
 
 # Hermes hides MCP tools behind a search bridge by default (tool_search / tool_call), which is
 # meant for agents with hundreds of tools. This agent has about twenty and they are its whole

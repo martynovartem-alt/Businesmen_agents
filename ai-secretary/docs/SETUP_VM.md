@@ -10,19 +10,20 @@ Time: about 1.5–2 hours the first time, most of it waiting for builds.
 
 | Item | Where it comes from | Used for |
 |---|---|---|
-| Anthropic API key, created only for this agent | console.anthropic.com → API keys; set a monthly spend limit (target ceiling $100) | the model |
+| OpenRouter API key, created only for this agent | openrouter.ai/keys → Create key; set a credit limit on the key (target ceiling $100 a month) and add credits to the account | the model |
 | Telegram bot token | @BotFather → `/newbot` | the bot |
 | Your numeric Telegram ID | @userinfobot → Start | allow-list during testing, alert chat |
 | Google service-account JSON key | you already have it | writing the task sheet |
 | A Google Sheet for development | sheets.new in your own Google account | tasks and report copies |
 | YCLIENTS tokens (later) | switch-over step 13 | live reports; until then reports run on mock data |
 
-**Network.** The VM needs outbound HTTPS to `api.anthropic.com`, `api.telegram.org`, `sheets.googleapis.com`, `oauth2.googleapis.com`, `api.yclients.com`, plus GitHub, Docker Hub, ghcr.io and huggingface.co during setup. Check that the Anthropic API is reachable from where the Mac sits before going further:
+**Network.** The VM needs outbound HTTPS to `openrouter.ai`, `api.telegram.org`, `sheets.googleapis.com`, `oauth2.googleapis.com`, `api.yclients.com`, plus GitHub, Docker Hub, ghcr.io and huggingface.co during setup. Check that OpenRouter is reachable from where the Mac sits before going further:
 
 ```bash
-# ask the Anthropic API for its model list and print only the HTTP status code
-mac$ curl -s -o /dev/null -w "%{http_code}\n" https://api.anthropic.com/v1/models -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01"
-# 200 = good. 401 = wrong key. 403 or a timeout = blocked from this location; stop and sort this out first.
+# ask OpenRouter for its model list and print only the HTTP status code
+mac$ curl -s -o /dev/null -w "%{http_code}\n" https://openrouter.ai/api/v1/models
+# 200 = reachable. 403 or a timeout = blocked from this location; stop and sort this out first.
+# The key itself is checked at first start: a wrong key shows as a 401 error in `docker compose logs`.
 ```
 
 ---
@@ -198,7 +199,15 @@ Two things to know:
 1. @BotFather → `/newbot` → name it (e.g. "Мой секретарь") → copy the token.
 2. @BotFather → `/setprivacy` → your bot → **Enable** (it should never read groups).
 3. @userinfobot → copy your numeric ID.
-4. **Alert chat for you:** create a private Telegram group with only you and the bot, send any message there, then read its chat ID from `https://api.telegram.org/bot<TOKEN>/getUpdates` (a negative number like `-100…`). This becomes `OPERATOR_ALERT_CHAT`.
+4. **Alert chat for you:** create a private Telegram group with only you and the bot. This becomes `OPERATOR_ALERT_CHAT`. To read its ID:
+   - In the group, send `/start`. An ordinary message will not do: with privacy enabled (step 2) a bot in a group sees only commands.
+   - Open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser, with your token in place of `<TOKEN>`.
+   - Find `"chat":{"id":-1234567890,"title":"<your group>"`. The number after `"id":`, with its minus sign, is the chat ID.
+   - The same reply shows `"from":{"id":…}`: that is your own numeric ID, the one step 3 asks for.
+
+   If the page shows `"result":[]`, remove the bot from the group, add it again, send `/start` and reload. If it shows an error with "Conflict", the assistant is already running and is reading the messages itself: `docker compose stop`, send `/start`, reload the page, then `docker compose up -d`.
+
+   Two cautions. The address contains the bot token, so never paste it into a chat or a document; if you do, replace the token with `/revoke` in @BotFather. And a group ID that does not start with `-100` belongs to a basic group: Telegram changes the ID if the group is later upgraded to a supergroup (for example when you make its history visible to new members), and alerts then stop until you read the new ID.
 
 During testing you are the "owner": `TELEGRAM_ALLOWED_USERS` and `TELEGRAM_HOME_CHANNEL` are your own ID.
 
@@ -206,17 +215,43 @@ During testing you are the "owner": `TELEGRAM_ALLOWED_USERS` and `TELEGRAM_HOME_
 
 ## 8. Google Sheet
 
-1. Create an empty sheet in your Google account (development sheet). Name it e.g. "Секретарь — задачи".
-2. Open the service-account JSON, copy the `client_email` value, and **Share** the sheet with that address as **Editor**.
-3. Copy the sheet ID from the URL: `https://docs.google.com/spreadsheets/d/<THIS PART>/edit`.
-4. Put the key on the VM:
+The assistant writes to the sheet as a "robot" Google account, the service account. You need three things: the robot's address, a sheet shared with that address, and the robot's key file on the VM.
+
+**Step 1. Find the key file and the robot's address.** The key is the JSON file you downloaded from Google Cloud (IAM & Admin → Service Accounts → your account → Keys → Add key → JSON). Its name looks like `<project>-<12 characters>.json`, and by default it lands in `~/Downloads`. The robot's address is the `client_email` line inside it:
 
 ```bash
-# copy the Google key from the Mac into the VM's secrets/ folder
-mac$ multipass transfer ~/path/to/service-account.json secretary:/home/ubuntu/Businesmen_agents/ai-secretary/secrets/google-sa.json
+# print the robot's address from the key file (run on the Mac; use your file's path)
+mac$ grep client_email ~/Downloads/<your-key-file>.json
+# prints something like:  "client_email": "name@project.iam.gserviceaccount.com",
+```
+
+**Step 2. Create the sheet.** Open `sheets.new` in a browser while signed in to your own Google account. Name it, for example "Секретарь — задачи". Leave it empty.
+
+**Step 3. Share it with the robot.** In the sheet, click **Share** (top right). Paste the robot's address from step 1. Set the role to **Editor**. Untick "Notify people". Confirm. Leave general access as "Restricted".
+
+**Step 4. Copy the sheet ID.** It is the long part of the sheet's address between `/d/` and `/edit`:
+
+```
+https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit
+                                       └──────────── this part ────────────┘
+```
+
+You paste it into `SECRETARY_SHEET_ID` in §9.
+
+**Step 5. Put the key on the VM.** The assistant expects it at `secrets/google-sa.json`:
+
+```bash
+# copy the key from the Mac into the VM's secrets folder, renaming it on the way
+mac$ multipass transfer ~/Downloads/<your-key-file>.json secretary:/home/ubuntu/Businesmen_agents/ai-secretary/secrets/google-sa.json
 # make the key readable only by you
 vm$ chmod 600 ~/Businesmen_agents/ai-secretary/secrets/google-sa.json
+# confirm it arrived and is the right account
+vm$ grep client_email ~/Businesmen_agents/ai-secretary/secrets/google-sa.json
 ```
+
+The key file works like a password. Keep it out of the repository, chats and email. If it is ever exposed, delete that key in Google Cloud and add a new one; the robot's address stays the same, so the sharing in step 3 keeps working.
+
+**Check.** After the assistant starts (§10), `secretary-ops sheet-test` writes one test task to the sheet. If it fails with a permission error, the sheet is not shared with the address from step 1, or the ID in `.env` is wrong.
 
 The tool creates the tabs (Задачи, День, Неделя, Месяц, Идеи, hidden `_meta`) and header rows itself on first start. Do not build columns by hand.
 
@@ -233,9 +268,22 @@ vm$ cp .env.EXAMPLE .env && chmod 600 .env
 vm$ nano .env
 ```
 
-Fill in: `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `TELEGRAM_HOME_CHANNEL`, `SECRETARY_SHEET_ID`, `OPERATOR_ALERT_CHAT`, and `YCLIENTS_CLIENT_SALT` (`openssl rand -hex 24`). Leave `YCLIENTS_MODE=mock` until switch-over.
+Fill in: `OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `TELEGRAM_HOME_CHANNEL`, `SECRETARY_SHEET_ID`, `OPERATOR_ALERT_CHAT`, and `YCLIENTS_CLIENT_SALT` (`openssl rand -hex 24`). Leave `YCLIENTS_MODE=mock` until switch-over.
 
 `YCLIENTS_CLIENT_SALT` must be 16 or more random characters. Leave `SECRETARY_SHEET_ID` empty to run without a sheet: tasks are then kept locally and copied to the sheet once you set it.
+
+**Choosing the model.** The model is set in `config.yaml` under `model.default`, as an OpenRouter model ID from openrouter.ai/models. The repo default is `~anthropic/claude-sonnet-latest`. To try another one, edit the copy the running assistant uses and restart:
+
+```bash
+# open the live config (the repo copy is only applied on the very first start)
+vm$ nano data/hermes/config.yaml
+# restart so the new model takes effect
+vm$ docker compose restart
+# confirm the config is still valid
+vm$ docker compose exec secretary hermes config check
+```
+
+Pick a model that supports tool calling and has at least 64K of context; Hermes refuses smaller ones at start-up. Test a new model on a real seven-item dictation before trusting it: cheaper models make more mistakes splitting Russian speech into tasks.
 
 Secrets stay in this one file. The container reads them from its environment, and the start-up script copies none of them anywhere.
 
@@ -333,7 +381,7 @@ vm$ docker compose exec secretary secretary-ops stats     # capture days, correc
 - **"Отчёт недоступен: missing field ..."** in live mode means a booking record did not have a field the reports need. The tool refuses to guess. Check the field names in `tools/src/secretary_tools/yclients/source.py` (`LiveSource`) against the YCLIENTS API and fix them there.
 - **Market research (idea brainstorm) is off.** The skill is in `skills-p1/`; read `skills-p1/README.md` before turning it on.
 - **Upgrade Hermes:** build the new tag, run it on a copy of `data/` with a test bot token, then switch the tag in compose.
-- **Cost:** a weekly cost line (`hermes insights --days 7`) arrives in your alert chat on Mondays at 10:00; any time: `docker compose exec secretary hermes insights --days 30`. Keep the spend limit on the Anthropic key; at day 30 read token totals per job type and decide which jobs stay on Opus 5.5 (`cron.model` in `config.yaml` moves scheduled jobs to another model).
+- **Cost:** a weekly cost line (`hermes insights --days 7`) arrives in your alert chat on Mondays at 10:00; any time: `docker compose exec secretary hermes insights --days 30`. Keep the credit limit on the OpenRouter key; openrouter.ai/activity shows cost per model and per day. At day 30 read token totals per job type and decide which model each job uses (`cron.model` in `config.yaml` moves scheduled jobs to another model).
 
 ---
 

@@ -15,7 +15,7 @@ Anyone holding these can act as the assistant. Keep them only in `.env` and `sec
 
 | Variable | What it is | Where to get it | If it leaks |
 |---|---|---|---|
-| `ANTHROPIC_API_KEY` | Key for the Claude model. Make one per client and set a monthly spend limit | console.anthropic.com → API keys | Delete the key there and create a new one |
+| `OPENROUTER_API_KEY` | Key for the model, through OpenRouter. Starts with `sk-or-`. Make one per client and set a credit limit on it | openrouter.ai/keys → Create key | Delete the key there and create a new one |
 | `TELEGRAM_BOT_TOKEN` | The bot's password. Looks like `1234567890:AA…` | @BotFather → `/newbot` | @BotFather → `/revoke`, then put the new token in `.env` |
 | `YCLIENTS_PARTNER_TOKEN` | Developer token of the YCLIENTS account | YCLIENTS → Интеграции → Аккаунт разработчика → Настройки аккаунта → «Токен партнера» | Ask YCLIENTS support to reissue it |
 | `YCLIENTS_USER_TOKEN` | Token of the application's system user, with no finance rights | YCLIENTS → Мои приложения → Доступ к API → «User Token» | Disconnect the application from the branch and create a new one |
@@ -32,7 +32,7 @@ Not secret, but wrong values send messages to the wrong place or nowhere.
 |---|---|---|
 | `TELEGRAM_ALLOWED_USERS` | Numeric Telegram IDs allowed to talk to the bot, separated by commas. The client's ID, plus yours during the first week | each person: @userinfobot → Start |
 | `TELEGRAM_HOME_CHANNEL` | Chat that receives the scheduled messages. The client's numeric ID | same as above |
-| `OPERATOR_ALERT_CHAT` | Your own chat for failure notices and the weekly cost line. A private group with you and the bot; the ID is negative, like `-100…` | send a message in that group, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` |
+| `OPERATOR_ALERT_CHAT` | Your own chat for failure notices and the weekly cost line. A private group with you and the bot; the ID is a negative number | send `/start` in that group, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` and read `"chat":{"id":…}`. Details in SETUP_VM.md §7 |
 | `SECRETARY_SHEET_ID` | The client's Google Sheet. Empty means tasks stay local until you set it | the long part of the sheet address between `/d/` and `/edit` |
 
 ## Behaviour
@@ -58,7 +58,7 @@ Leave these four as they are in `.env.EXAMPLE` unless you change the recogniser 
 
 A new client needs a new value for every line here. Nothing is shared between clients.
 
-- [ ] `ANTHROPIC_API_KEY`, with a spend limit
+- [ ] `OPENROUTER_API_KEY`, with a credit limit
 - [ ] `TELEGRAM_BOT_TOKEN`
 - [ ] `TELEGRAM_ALLOWED_USERS` and `TELEGRAM_HOME_CHANNEL`
 - [ ] `OPERATOR_ALERT_CHAT`

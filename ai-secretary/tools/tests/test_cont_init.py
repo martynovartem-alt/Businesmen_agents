@@ -32,7 +32,7 @@ def box(tmp_path):
     home, local = tmp_path / "hermes-home", tmp_path / "local"
     home.mkdir()
     env = {"PATH": f"{stubs}:{os.environ['PATH']}", "HERMES_HOME": str(home), "SECRETARY_ROOT": str(root),
-           "SECRETARY_LOCAL": str(local), "TELEGRAM_BOT_TOKEN": SECRET, "ANTHROPIC_API_KEY": SECRET,
+           "SECRETARY_LOCAL": str(local), "TELEGRAM_BOT_TOKEN": SECRET, "OPENROUTER_API_KEY": SECRET,
            "YCLIENTS_USER_TOKEN": SECRET, "SECRETARY_SHEET_ID": "sheet-123"}
 
     def run():
