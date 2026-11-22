@@ -43,9 +43,13 @@ Hermes cron ──► fresh session per job ──► morning-plan / evening-sum
 ## Develop and test without Docker
 
 ```bash
+# go to the tools folder
 cd tools
+# create and activate a Python virtual environment
 python3 -m venv .venv && . .venv/bin/activate
+# install the tools together with their test dependencies
 pip install -e ".[dev]"
+# run the tests
 pytest -q
 ```
 

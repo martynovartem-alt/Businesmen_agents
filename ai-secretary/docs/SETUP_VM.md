@@ -20,6 +20,7 @@ Time: about 1.5–2 hours the first time, most of it waiting for builds.
 **Network.** The VM needs outbound HTTPS to `api.anthropic.com`, `api.telegram.org`, `sheets.googleapis.com`, `oauth2.googleapis.com`, `api.yclients.com`, plus GitHub, Docker Hub, ghcr.io and huggingface.co during setup. Check that the Anthropic API is reachable from where the Mac sits before going further:
 
 ```bash
+# ask the Anthropic API for its model list and print only the HTTP status code
 mac$ curl -s -o /dev/null -w "%{http_code}\n" https://api.anthropic.com/v1/models -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01"
 # 200 = good. 401 = wrong key. 403 or a timeout = blocked from this location; stop and sort this out first.
 ```
@@ -31,9 +32,11 @@ mac$ curl -s -o /dev/null -w "%{http_code}\n" https://api.anthropic.com/v1/model
 The assistant runs on long polling, so the Mac has to stay on, awake and online around the clock.
 
 ```bash
+# turn off every kind of sleep: system, disk, standby and Power Nap
 mac$ sudo pmset -a sleep 0 disksleep 0 standby 0 powernap 0
 mac$ sudo pmset -a autorestart 1        # power back on after a power cut (desktop Macs)
 mac$ sudo pmset -a womp 1               # wake on network
+# show the current settings to confirm the lines above took effect
 mac$ pmset -g | grep -E "sleep|autorestart"
 ```
 
@@ -46,8 +49,11 @@ Also: System Settings → Energy (or Battery → Options on a laptop) → turn o
 Multipass gives a headless Ubuntu VM with one command and works on both Apple Silicon and Intel Macs.
 
 ```bash
+# install Multipass, the tool that runs Ubuntu VMs on a Mac
 mac$ brew install --cask multipass
+# create and start an Ubuntu 24.04 VM named "secretary" with 4 CPUs, 8 GB of memory and a 40 GB disk
 mac$ multipass launch 24.04 --name secretary --cpus 4 --memory 8G --disk 40G
+# show the VM's state, IP address and resources
 mac$ multipass info secretary
 ```
 
@@ -58,6 +64,7 @@ mac$ multipass info secretary
 Multipass does not restart VMs after a reboot by itself. Add a launch daemon:
 
 ```bash
+# write a launch daemon file that retries "multipass start secretary" for up to 5 minutes after boot
 mac$ sudo tee /Library/LaunchDaemons/com.secretary.vm.plist >/dev/null <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -71,6 +78,7 @@ mac$ sudo tee /Library/LaunchDaemons/com.secretary.vm.plist >/dev/null <<'EOF'
   <key>StandardErrorPath</key><string>/var/log/secretary-vm.log</string>
 </dict></plist>
 EOF
+# register the daemon so it runs at every boot
 mac$ sudo launchctl load -w /Library/LaunchDaemons/com.secretary.vm.plist
 ```
 
@@ -81,12 +89,19 @@ Test it once: restart the Mac, wait two minutes, then `multipass list` should sh
 ## 3. Install Docker inside the VM
 
 ```bash
+# open a shell inside the VM
 mac$ multipass shell secretary
+# download and run Docker's official install script
 vm$ curl -fsSL https://get.docker.com | sudo sh
+# let the ubuntu user run docker without sudo
 vm$ sudo usermod -aG docker ubuntu
+# leave the VM so the new group membership applies at the next login
 vm$ exit
+# log back in
 mac$ multipass shell secretary
+# run a test container to confirm Docker works, then remove it
 vm$ docker run --rm hello-world
+# set the VM clock to Moscow time, which the schedules use
 vm$ sudo timedatectl set-timezone Europe/Moscow
 ```
 
@@ -99,8 +114,11 @@ Docker starts on boot by default (`systemctl is-enabled docker` → enabled), an
 The code lives in the `ai-secretary/` folder of the repository:
 
 ```bash
+# download the repository into the home folder
 vm$ git clone https://github.com/martynovartem-alt/Businesmen_agents ~/Businesmen_agents
+# go to the project folder
 vm$ cd ~/Businesmen_agents/ai-secretary
+# create the folders for client data, secrets and the speech model
 vm$ mkdir -p data/hermes data/local secrets stt
 ```
 
@@ -113,8 +131,11 @@ Everything below runs from `~/Businesmen_agents/ai-secretary`. The four folders 
 Step 1 builds the official Hermes Agent image at the pinned release tag (10–25 minutes). Step 2 adds the secretary tools on top.
 
 ```bash
+# go to the project folder
 vm$ cd ~/Businesmen_agents/ai-secretary
+# build the official Hermes Agent image from its GitHub source at release v2026.9.24
 vm$ docker build -t hermes-agent:v2026.9.24 https://github.com/NousResearch/hermes-agent.git#v2026.9.24
+# build the secretary image on top of it
 vm$ docker compose build
 ```
 
@@ -129,8 +150,10 @@ Model: `gigaam-v3-e2e-rnnt-Q8_0.gguf` from [handy-computer/gigaam-v3-e2e-rnnt-gg
 The file is copied, not mounted. A Multipass mount can appear after Docker has already started the container at boot, which would leave voice broken after a Mac restart. LM Studio could also move or delete the file. The `stt/` folder next to the code is what moves to the client's server later.
 
 ```bash
+# copy the speech model file from the Mac into the VM's stt/ folder
 mac$ multipass transfer ~/.lmstudio/models/handy-computer/gigaam-v3-e2e-rnnt-gguf/gigaam-v3-e2e-rnnt-Q8_0.gguf \
        secretary:/home/ubuntu/Businesmen_agents/ai-secretary/stt/
+# print the file's checksum to confirm the copy is intact
 vm$ cd ~/Businesmen_agents/ai-secretary/stt && sha256sum gigaam-v3-e2e-rnnt-Q8_0.gguf
 # must print 78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a
 ```
@@ -138,19 +161,27 @@ vm$ cd ~/Businesmen_agents/ai-secretary/stt && sha256sum gigaam-v3-e2e-rnnt-Q8_0
 Build the recogniser natively in the VM, statically, so the binary also runs inside the container:
 
 ```bash
+# install the compiler, CMake, git and ffmpeg
 vm$ sudo apt-get update && sudo apt-get install -y build-essential cmake git ffmpeg
+# download the transcribe.cpp source
 vm$ git clone https://github.com/handy-computer/transcribe.cpp ~/transcribe.cpp
+# configure a static release build and compile only the command-line recogniser
 vm$ cd ~/transcribe.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
       && cmake --build build -j --target transcribe-cli
+# copy the finished binary next to the model
 vm$ cp build/bin/transcribe-cli ~/Businesmen_agents/ai-secretary/stt/
 ```
 
 Check it on a real voice note from the client (copy one in with `multipass transfer`):
 
 ```bash
+# go to the stt folder
 vm$ cd ~/Businesmen_agents/ai-secretary/stt
+# convert the voice note to the 16 kHz mono WAV the recogniser expects
 vm$ ffmpeg -loglevel error -i ~/voice-note.ogg -ar 16000 -ac 1 /tmp/t.wav
+# transcribe it in Russian and write the text to /tmp/t.txt
 vm$ ./transcribe-cli -m gigaam-v3-e2e-rnnt-Q8_0.gguf --language ru --timestamps none -q -o /tmp/t.txt /tmp/t.wav > /dev/null
+# print the transcript
 vm$ cat /tmp/t.txt        # one line of punctuated Russian text
 ```
 
@@ -179,7 +210,9 @@ During testing you are the "owner": `TELEGRAM_ALLOWED_USERS` and `TELEGRAM_HOME_
 4. Put the key on the VM:
 
 ```bash
+# copy the Google key from the Mac into the VM's secrets/ folder
 mac$ multipass transfer ~/path/to/service-account.json secretary:/home/ubuntu/Businesmen_agents/ai-secretary/secrets/google-sa.json
+# make the key readable only by you
 vm$ chmod 600 ~/Businesmen_agents/ai-secretary/secrets/google-sa.json
 ```
 
@@ -190,8 +223,11 @@ The tool creates the tabs (Задачи, День, Неделя, Месяц, И�
 ## 9. Configure
 
 ```bash
+# go to the project folder
 vm$ cd ~/Businesmen_agents/ai-secretary
+# create your .env from the example and make it readable only by you
 vm$ cp .env.EXAMPLE .env && chmod 600 .env
+# open it in an editor and fill in the values listed below
 vm$ nano .env
 ```
 
@@ -204,7 +240,9 @@ Secrets stay in this one file. The container reads them from its environment, an
 Client settings and the glossary are created in `data/local/` on first start from the examples in `config/`. The example glossary holds only the booking system's name. The client's own names (staff, partners, suppliers, brands) are client data: add them to `data/local/glossary.yaml` on the VM, never to the repo. You can create both files now instead:
 
 ```bash
+# create the client settings file from the example
 vm$ cp config/client.example.yaml data/local/client.yaml
+# create the glossary file from the example
 vm$ cp config/glossary.example.yaml data/local/glossary.yaml
 ```
 
@@ -213,8 +251,11 @@ vm$ cp config/glossary.example.yaml data/local/glossary.yaml
 ## 10. Start it
 
 ```bash
+# go to the project folder
 vm$ cd ~/Businesmen_agents/ai-secretary
+# start the assistant in the background
 vm$ docker compose up -d
+# follow the log output live
 vm$ docker compose logs -f          # wait for "secretary: profile installed" and the Telegram gateway start; Ctrl-C to leave
 ```
 
@@ -229,7 +270,9 @@ vm$ docker compose exec secretary secretary-ops sheet-test
 vm$ docker compose exec secretary bash /opt/secretary/scripts/create_cron.sh
 
 # config sanity
+# check that config.yaml is valid
 vm$ docker compose exec secretary hermes config check
+# list the tool servers Hermes can see (tasks and booking_reports)
 vm$ docker compose exec secretary hermes mcp list
 ```
 
@@ -238,7 +281,9 @@ Now open the bot in Telegram, press **Start** and say "привет". The assist
 ### Daily backup
 
 ```bash
+# make the backup script executable
 vm$ chmod +x ~/Businesmen_agents/ai-secretary/scripts/backup.sh
+# schedule it to run every night at 03:30 and append its output to ~/backup.log
 vm$ (crontab -l 2>/dev/null; echo "30 3 * * * /home/ubuntu/Businesmen_agents/ai-secretary/scripts/backup.sh >> /home/ubuntu/backup.log 2>&1") | crontab -
 ```
 
@@ -271,6 +316,7 @@ Backups go to `~/backups/ai-secretary` inside the VM and are kept 14 days. For a
 ## 12. Day-to-day operations
 
 ```bash
+# go to the project folder
 vm$ cd ~/Businesmen_agents/ai-secretary
 vm$ docker compose ps                         # running?
 vm$ docker compose logs --since 1h            # recent logs
@@ -301,6 +347,7 @@ vm$ docker compose exec secretary secretary-ops stats     # capture days, correc
 **Switch (you):**
 
 ```bash
+# open the secrets file and change the values listed below
 vm$ nano .env
 #   TELEGRAM_ALLOWED_USERS=<client_id>,<your_id>     (remove yours at the end of week one)
 #   TELEGRAM_HOME_CHANNEL=<client_id>
@@ -321,6 +368,7 @@ vm$ docker compose exec secretary secretary-ops fixture-check --month <YYYY>-02 
 The memory and onboarding flag from your testing would carry over; reset them so the first conversation runs for the client:
 
 ```bash
+# stop the assistant, set aside the memory from your testing, and start again
 vm$ docker compose stop && mv data/hermes/memories data/hermes/memories-dev && docker compose up -d
 ```
 
@@ -333,8 +381,10 @@ vm$ docker compose stop && mv data/hermes/memories data/hermes/memories-dev && d
 On that server (any Linux with Docker): repeat §3–§6 and §9, then copy the state:
 
 ```bash
+# stop the assistant and pack its data, secrets and speech model into one archive
 vm$ docker compose stop && tar czf secretary-state.tgz data .env secrets stt
 # copy secretary-state.tgz to the new server, unpack into ~/Businesmen_agents/ai-secretary on that server, then:
+# on the new server: build the images and start the assistant
 srv$ docker compose up -d --build
 ```
 
