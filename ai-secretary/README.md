@@ -2,7 +2,7 @@
 
 A Telegram secretary for one business owner. It captures tasks by voice and text, sends a morning plan and an evening summary of planned versus done, a weekly digest, and read-only reports from the YCLIENTS booking system in the owner's own layout. It talks only to him, in Russian.
 
-Built on Hermes Agent (pinned v2026.9.24) with a model reached through OpenRouter. The default is Claude Sonnet; any OpenRouter model that supports tool calling can be set in `config.yaml`.
+Built on Hermes Agent (pinned v2026.9.24) with a model reached through OpenRouter. The default is Claude Haiku 5.5; any OpenRouter model that supports tool calling can be set in `config.yaml`.
 
 **Setup:** [docs/SETUP_VM.md](docs/SETUP_VM.md) covers creating the VM on a Mac, Docker, keys, launch, verification, switch-over to the client's accounts and moving to his server.
 

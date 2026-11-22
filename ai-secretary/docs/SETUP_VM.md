@@ -272,7 +272,7 @@ Fill in: `OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `
 
 `YCLIENTS_CLIENT_SALT` must be 16 or more random characters. Leave `SECRETARY_SHEET_ID` empty to run without a sheet: tasks are then kept locally and copied to the sheet once you set it.
 
-**Choosing the model.** The model is set in `config.yaml` under `model.default`, as an OpenRouter model ID from openrouter.ai/models. The repo default is `~anthropic/claude-sonnet-latest`. To try another one, edit the copy the running assistant uses and restart:
+**Choosing the model.** The model is set in `config.yaml` under `model.default`, as an OpenRouter model ID from openrouter.ai/models. The repo default is `anthropic/claude-haiku-5.5`; `~anthropic/claude-sonnet-latest` is the stronger and about 20 times dearer option. To try another one, edit the copy the running assistant uses and restart:
 
 ```bash
 # open the live config (the repo copy is only applied on the very first start)

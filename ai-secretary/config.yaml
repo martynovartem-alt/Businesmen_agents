@@ -7,7 +7,7 @@ model:
   provider: openrouter              # key: OPENROUTER_API_KEY in .env
   # Any OpenRouter model ID works here (openrouter.ai/models). "~...-latest" follows the newest
   # version of a family. The model must support tool calling and at least 64K of context.
-  default: "~anthropic/claude-sonnet-latest"
+  default: "anthropic/claude-haiku-5.5"   # cheap default; stronger option: "~anthropic/claude-sonnet-latest"
 
 # Which companies behind OpenRouter may serve the requests. "deny" skips providers that may
 # store or train on the text: the owner's tasks and report totals pass through here.
@@ -41,7 +41,7 @@ delegation:
 
 cron:
   allow_agent_scheduling: false     # scheduled runs cannot create more jobs (chat still can, for S9)
-  # model: "~anthropic/claude-haiku-latest"   # day-30 review: move scheduled jobs to a cheaper model if needed
+  # model: "~anthropic/claude-sonnet-latest"   # uncomment to run scheduled jobs (digest, reports) on a stronger model
 
 # Hermes hides MCP tools behind a search bridge by default (tool_search / tool_call), which is
 # meant for agents with hundreds of tools. This agent has about twenty and they are its whole
