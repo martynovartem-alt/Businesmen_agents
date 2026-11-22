@@ -57,6 +57,48 @@ pytest -q
 
 Run a server by hand with mock data: copy `config/client.example.yaml` somewhere, set `data_dir` and `glossary_path` to writable paths, then `SECRETARY_CONFIG=/that/client.yaml secretary-reports-mcp` (stdio MCP).
 
+## Debug
+
+The VM's files are not in a normal Mac folder: Multipass keeps the whole VM as one disk-image file. Look at logs from inside the VM.
+
+```bash
+# open a shell inside the VM (run on the Mac)
+multipass shell secretary
+# go to the project folder
+cd ~/Businesmen_agents/ai-secretary
+```
+
+**Logs inside the VM**
+
+| What you want to see | Where |
+|---|---|
+| An image build in progress | only in the terminal where it runs; Docker writes no log file for a build |
+| The assistant's live output | `docker compose logs -f` (Ctrl-C to leave) |
+| The last hour of it | `docker compose logs --since 1h` |
+| Is the container running | `docker compose ps` |
+| Hermes' own files: logs, run traces, schedules | `data/hermes/` |
+| Last run and status of each scheduled message | `docker compose exec secretary hermes cron list` |
+| Full trace of one run | `docker compose exec secretary hermes sessions list`, then open one |
+| Tasks database, report store, kept voice messages | `data/local/` |
+| Capture days, corrections, sheet writes still waiting | `docker compose exec secretary secretary-ops stats` |
+| The nightly backup | `~/backup.log` |
+
+**Logs on the Mac**
+
+| What | Where |
+|---|---|
+| The boot job that starts the VM | `/var/log/secretary-vm.log` |
+| Multipass itself | `/Library/Logs/Multipass/multipassd.log` |
+
+```bash
+# show the last 50 lines of the boot job's log (run on the Mac)
+sudo tail -50 /var/log/secretary-vm.log
+# copy a file from the VM to the Desktop (run on the Mac)
+multipass transfer secretary:/home/ubuntu/backup.log ~/Desktop/
+```
+
+For symptoms and fixes (bot silent, tasks missing from the sheet, voice ignored, plan missed) see the Troubleshooting table at the end of [docs/SETUP_VM.md](docs/SETUP_VM.md).
+
 ## How the tools behave
 
 **Task tool**
