@@ -108,9 +108,10 @@ srv$ docker compose build
 # 4. Speech: build the recogniser for this server's processor and download the Russian model
 srv$ sudo apt-get update && sudo apt-get install -y build-essential cmake git ffmpeg
 srv$ git clone https://github.com/handy-computer/transcribe.cpp ~/transcribe.cpp
-srv$ cd ~/transcribe.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF && cmake --build build -j --target transcribe-cli
+srv$ cd ~/transcribe.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF && cmake --build build -j2 --target transcribe-cli
 srv$ cp build/bin/transcribe-cli ~/Businesmen_agents/ai-secretary/stt/
 srv$ cd ~/Businesmen_agents/ai-secretary/stt && curl -L -O https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf/resolve/main/gigaam-v3-e2e-rnnt-Q8_0.gguf
+# (if the build above stops with "Killed signal terminated program cc1plus", the server ran out of memory: rerun that line with -j1)
 # the checksum must be 78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a
 srv$ sha256sum gigaam-v3-e2e-rnnt-Q8_0.gguf
 

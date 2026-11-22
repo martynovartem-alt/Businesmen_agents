@@ -167,10 +167,12 @@ vm$ sudo apt-get update && sudo apt-get install -y build-essential cmake git ffm
 vm$ git clone https://github.com/handy-computer/transcribe.cpp ~/transcribe.cpp
 # configure a static release build and compile only the command-line recogniser
 vm$ cd ~/transcribe.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-      && cmake --build build -j --target transcribe-cli
+      && cmake --build build -j2 --target transcribe-cli
 # copy the finished binary next to the model
 vm$ cp build/bin/transcribe-cli ~/Businesmen_agents/ai-secretary/stt/
 ```
+
+The build compiles two files at a time (`-j2`) on purpose. With a bare `-j` it compiles everything at once, runs out of memory and stops with `c++: fatal error: Killed signal terminated program cc1plus`. If you still see that message, run the same `cmake --build` line again with `-j1`; it continues from where it stopped. Lines starting with `warning:` are harmless.
 
 Check it on a real voice note from the client (copy one in with `multipass transfer`):
 
@@ -406,4 +408,5 @@ Stop the VM on the Mac only after the first morning plan arrives from the new se
 | Voice messages ignored or empty | STT binary/model path, ffmpeg, `STT_ARGS` missing `-o {out}` | run §6 test inside the container: `docker compose exec secretary bash /opt/secretary/transcribe.sh /path/x.ogg /tmp/o && cat /tmp/o/transcript.txt` |
 | Morning plan missed | Mac asleep, VM stopped, job paused | `pmset -g`, `multipass list`, `hermes cron list`; the alert chat gets failure notices |
 | Reports say unavailable | YCLIENTS token, salt shorter than 16 characters, branch IDs, API down, or a field name that does not match the API | `secretary-ops yclients-check` prints the reason |
+| Building the recogniser stops with "Killed signal terminated program cc1plus" | the VM ran out of memory while compiling | run the `cmake --build` line again with `-j1`; check memory with `free -h` |
 | Container restarts in a loop | bad `config.yaml` | `docker compose logs`; delete `data/hermes/.secretary-config-installed` and restart to restore the repo version |
