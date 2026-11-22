@@ -382,11 +382,15 @@ On that server (any Linux with Docker): repeat §3–§6 and §9, then copy the 
 
 ```bash
 # stop the assistant and pack its data, secrets and speech model into one archive
-vm$ docker compose stop && tar czf secretary-state.tgz data .env secrets stt
+vm$ docker compose stop && tar czf secretary-state.tgz --exclude=stt/transcribe-cli data .env secrets stt
 # copy secretary-state.tgz to the new server, unpack into ~/Businesmen_agents/ai-secretary on that server, then:
+# check that the recogniser built on this server in §6 is still in place (the archive does not carry one)
+srv$ ls -l stt/transcribe-cli stt/gigaam-v3-e2e-rnnt-Q8_0.gguf
 # on the new server: build the images and start the assistant
 srv$ docker compose up -d --build
 ```
+
+The recogniser `transcribe-cli` is left out of the archive on purpose. It is compiled for the processor it was built on: the VM on an Apple Silicon Mac is arm64, and most servers are x86-64, where that file will not run and voice messages would fail. Build it on the new server as in §6. The model file `.gguf` works on any processor and travels in the archive.
 
 Stop the VM on the Mac only after the first morning plan arrives from the new server, so the bot never runs in two places at once (two gateways polling the same token conflict).
 

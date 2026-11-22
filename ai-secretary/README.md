@@ -6,6 +6,8 @@ Built on Hermes Agent (pinned v2026.9.24) with Claude Opus 5.5.
 
 **Setup:** [docs/SETUP_VM.md](docs/SETUP_VM.md) covers creating the VM on a Mac, Docker, keys, launch, verification, switch-over to the client's accounts and moving to his server.
 
+**Deploy and move:** [docs/DEPLOY.md](docs/DEPLOY.md) is the short operator guide: prerequisites, moving a running assistant, a quick start for a new client. The client's own guide, in Russian, is [docs/USER_GUIDE_RU.md](docs/USER_GUIDE_RU.md). Every environment variable is explained in [docs/ENV.md](docs/ENV.md).
+
 **No client data lives in this repo.** The client's glossary, sheet ID, branch IDs, report figures and recordings stay on the host under `data/`, `secrets/` and `stt/`, which git ignores. Names, figures and task lists in the examples and tests are invented or anonymised.
 
 ## How it fits together
