@@ -68,6 +68,8 @@ class ClientConfig:
     glossary_path: Path = field(default_factory=lambda: _hermes_home() / "local" / "glossary.yaml")
     sheet_id: str = ""          # empty -> local-only task store (development / tests)
     google_key_path: str = ""   # path to the service-account JSON
+    # optional second sheet for the daily results of feed mode; empty -> they go to sheet_id
+    reports_sheet_id: str = ""
     yclients: YclientsSettings = field(default_factory=YclientsSettings)
     reports: ReportSettings = field(default_factory=ReportSettings)
 
@@ -89,7 +91,7 @@ def load_config(path: str | os.PathLike | None = None) -> ClientConfig:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
     cfg = ClientConfig()
-    for key in ("client_name", "timezone", "language", "sheet_id", "google_key_path"):
+    for key in ("client_name", "timezone", "language", "sheet_id", "google_key_path", "reports_sheet_id"):
         if key in raw:
             setattr(cfg, key, raw[key])
     if "data_dir" in raw:

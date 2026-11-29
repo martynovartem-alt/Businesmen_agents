@@ -31,6 +31,8 @@ from .reports import _delta, _num, _pct, _span
 log = logging.getLogger(__name__)
 
 DATA_SOURCE = "franchise_bot_daily"
+VERBATIM = ("Send `text` exactly as it is, character for character: same lines, same order, same separators, "
+            "and every line that starts with (!). Do not rephrase it, turn it into a list or add a greeting.")
 MAX_CHARS = 6000
 _HEADER = re.compile(r"результат работы за\s+(\d{1,2})\.(\d{1,2})\.(\d{4})")
 _VALUE = re.compile(r"^(\d[\d ]*(?:[.,]\d+)?)\s*(?:₽|%|руб\.?|р\.?)?$")
@@ -190,7 +192,7 @@ def format_combined(d: date, rows: list[dict], expected: list[str]) -> tuple[str
 
 
 class DailyFeed:
-    def __init__(self, cfg: ClientConfig, workbook: Workbook | None = None):
+    def __init__(self, cfg: ClientConfig, workbook: Workbook | None = None, sheet_key: str = ""):
         self.cfg = cfg
         self.wb = workbook
         self._layout_ready = False
@@ -200,6 +202,14 @@ class DailyFeed:
             sheet_written INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (branch, day))""")
         if "sheet_written" not in {r[1] for r in self._db.execute("PRAGMA table_info(days)")}:
             self._db.execute("ALTER TABLE days ADD COLUMN sheet_written INTEGER NOT NULL DEFAULT 0")
+        # the rows go to one sheet; when that sheet is changed, everything stored is copied to the new one
+        self._db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
+        if workbook is not None and sheet_key:
+            was = self._db.execute("SELECT value FROM meta WHERE key='sheet'").fetchone()
+            if was is None or was[0] != sheet_key:
+                self._db.execute("UPDATE days SET sheet_written=0")
+                self._db.execute("INSERT INTO meta(key, value) VALUES ('sheet', ?) "
+                                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (sheet_key,))
 
     @property
     def expected(self) -> list[str]:
@@ -217,7 +227,7 @@ class DailyFeed:
             return True
         try:
             if not self._layout_ready:
-                self.wb.ensure_layout()
+                self.wb.ensure_tab(FEED_TAB)      # only this tab; the sheet may hold other people's reports
                 self._layout_ready = True
             rows = []
             for _, _, payload in pending:
@@ -286,10 +296,10 @@ class DailyFeed:
             return out
         if len(rows) == 1 and len(expected) <= 1:          # one branch in all: the full block
             return {"available": True, "kind": "feed_day", "key": d.isoformat(), "data_source": DATA_SOURCE,
-                    "branches": rows, "missing": [], "text": format_day(rows[0])}
+                    "branches": rows, "missing": [], "text": format_day(rows[0]), "instruction": VERBATIM}
         text, totals, missing = format_combined(d, rows, expected)
         return {"available": True, "kind": "feed_day", "key": d.isoformat(), "data_source": DATA_SOURCE,
-                "branches": rows, "totals": totals, "missing": missing, "text": text}
+                "branches": rows, "totals": totals, "missing": missing, "text": text, "instruction": VERBATIM}
 
     def branch_day(self, branch: str, day: str | None = None) -> str | None:
         """The full block of one branch for a day, or None."""
@@ -350,7 +360,7 @@ class DailyFeed:
             blocks.append("\n".join(lines))
         return {"available": True, "kind": "weekly", "key": ws.isoformat(), "data_source": DATA_SOURCE,
                 "week_start": ws.isoformat(), "week_end": we.isoformat(), "period_closed": we < today,
-                "locations": locations, "text": "\n\n".join(blocks),
+                "locations": locations, "text": "\n\n".join(blocks), "instruction": VERBATIM,
                 "definitions": "added up from the franchise bot's daily results; fill rate is the mean of the days; "
                                "average check is income divided by completed bookings"}
 
@@ -432,7 +442,7 @@ class DailyFeed:
             lines += ["", "Сравнение с прошлым периодом появится, когда оба периода будут собраны целиком."]
         out = {"available": True, "kind": kind, "key": key, "data_source": DATA_SOURCE,
                "period_closed": end < today, "locations": cur, "totals": total, "missing": missing,
-               "text": "\n".join(lines),
+               "text": "\n".join(lines), "instruction": VERBATIM,
                "definitions": "added up from the franchise bot's daily results; fill rate is the mean of the days "
                               "and then of the branches; average check is income divided by completed bookings"}
         if kind == "weekly":

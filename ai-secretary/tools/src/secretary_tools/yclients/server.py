@@ -101,7 +101,10 @@ def bookings_today(day: str | None = None) -> dict:
 def feed() -> DailyFeed:
     global _feed
     if _feed is None:
-        _feed = DailyFeed(engine().cfg, engine().wb)
+        e = engine()
+        other = e.cfg.reports_sheet_id
+        wb = open_workbook(other, e.cfg.google_key_path) if other else e.wb
+        _feed = DailyFeed(e.cfg, wb, other or e.cfg.sheet_id)
     return _feed
 
 

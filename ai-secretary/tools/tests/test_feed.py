@@ -217,3 +217,19 @@ def test_month_is_added_up_per_branch(net):
     assert net.month("2025-12")["available"] is False and net.month("январь")["bad_request"] is True
     running = net.month("2026-02")
     assert running["available"] is False              # nothing stored for February yet
+
+
+def test_changing_the_sheet_copies_stored_days_to_the_new_one_and_adds_only_its_tab(cfg):
+    from secretary_tools.sheets import FEED_TAB, MemoryWorkbook
+    cfg.yclients.feed_branches = dict(NET)
+    cfg.set(2026, 2, 2, 8, 50)
+    first, second = MemoryWorkbook(), MemoryWorkbook()
+    DailyFeed(cfg, first, "sheet-a").save(of("Альфа"))
+    assert len(first.read_all(FEED_TAB)) == 2
+    moved = DailyFeed(cfg, second, "sheet-b")
+    moved.day()                                       # any call carries the stored day over
+    assert len(second.read_all(FEED_TAB)) == 2
+    assert list(second.tabs) == [FEED_TAB]            # no task tabs in a sheet that is only for reports
+    DailyFeed(cfg, second, "sheet-b").day()
+    assert len(second.read_all(FEED_TAB)) == 2        # and not twice
+

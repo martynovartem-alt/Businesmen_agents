@@ -129,6 +129,12 @@ is complete, and leave 08:50 as it is.
 
 ## In the Google Sheet
 
+By default the rows go to the assistant's own sheet. To put them into another sheet, for example
+one that already holds the branch's reports, share that sheet with the service-account email as
+Editor and set `reports_sheet_id: "<sheet ID>"` at the top level of `data/local/client.yaml`, then
+`docker compose restart`. Only the one tab is created there; nothing else in that sheet is read
+or changed. Days stored before the change are copied to the new sheet at the next call.
+
 Every stored day is appended to the tab «Точки по дням», one row per branch and day: date, branch,
 income and its three parts, average check, fill rate, bookings, completed, cancelled, clients,
 repeat, new, booked that day. The tab is created on the first write. A row is written once; if the

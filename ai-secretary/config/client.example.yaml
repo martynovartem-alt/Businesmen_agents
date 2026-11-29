@@ -10,6 +10,10 @@ language: ru
 # Usually set via SECRETARY_SHEET_ID in .env instead.
 sheet_id: ""
 
+# Optional: a second sheet for the daily results of feed mode (tab «Точки по дням»). Share it with the
+# service-account email as Editor. Only that one tab is created there; nothing else in it is touched.
+# reports_sheet_id: ""
+
 yclients:
   mode: mock               # live once tokens are in .env; "browser" reads files from an outside collector
                            # (docs/YCLIENTS_BROWSER.md); "feed" uses the franchise bot's daily messages

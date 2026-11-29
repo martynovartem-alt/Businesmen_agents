@@ -58,6 +58,7 @@ class Workbook(Protocol):
     """Minimal surface the tools need. Row indexes are 1-based sheet rows."""
 
     def ensure_layout(self) -> None: ...
+    def ensure_tab(self, tab: str) -> None: ...
     def read_all(self, tab: str) -> list[list[Any]]: ...
     def append_rows(self, tab: str, rows: list[list[Any]]) -> None: ...
     def update_row(self, tab: str, row_index: int, values: list[Any]) -> None: ...
@@ -206,6 +207,11 @@ class MemoryWorkbook:
                 self.tabs[tab] = [list(headers)]
         self.tabs.setdefault(META_TAB, [["layout_version", LAYOUT_VERSION]])
 
+    def ensure_tab(self, tab: str) -> None:
+        self._check()
+        if tab not in self.tabs or not self.tabs[tab]:
+            self.tabs[tab] = [list(LAYOUT[tab])]
+
     def read_all(self, tab: str) -> list[list[Any]]:
         self._check()
         return [list(r) for r in self.tabs.get(tab, [])]
@@ -281,6 +287,19 @@ class GoogleWorkbook:
                     sh.del_worksheet(ws)
                 except Exception:
                     pass
+
+    def ensure_tab(self, tab: str) -> None:
+        """Create one tab with its header row if it is missing. Touches nothing else in the spreadsheet,
+        so it is safe on a sheet that belongs to someone else's reports."""
+        def one(sh) -> None:
+            headers = LAYOUT[tab]
+            ws = next((w for w in sh.worksheets() if w.title == tab), None)
+            if ws is None:
+                ws = sh.add_worksheet(title=tab, rows=1000, cols=max(len(headers), 10))
+            if not ws.row_values(1):
+                ws.update([headers], "A1", value_input_option="RAW")
+                ws.freeze(rows=1)
+        self._call(one)
 
     def read_all(self, tab: str) -> list[list[Any]]:
         return self._call(lambda sh: sh.worksheet(tab).get_all_values(
