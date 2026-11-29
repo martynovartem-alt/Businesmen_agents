@@ -38,7 +38,7 @@ Commands in `old$` blocks run on the machine the assistant is leaving, `srv$` bl
 | His time zone and the times for the morning plan and evening summary | ask him |
 | Names the assistant should know: staff, partners, suppliers | ask him, or let the first conversation collect them |
 
-Without YCLIENTS tokens the assistant still runs: reports use test data until you switch `YCLIENTS_MODE` to `live`.
+Without YCLIENTS tokens the assistant still runs: reports use test data until you switch `YCLIENTS_MODE` to `live`. If the client's account has no API access yet, `browser` mode gives the weekly and monthly reports from files written by an outside collector: [YCLIENTS_BROWSER.md](YCLIENTS_BROWSER.md).
 
 ---
 
@@ -108,8 +108,8 @@ srv$ docker compose build
 # 4. Speech: build the recogniser for this server's processor and download the Russian model
 srv$ sudo apt-get update && sudo apt-get install -y build-essential cmake git ffmpeg
 srv$ git clone https://github.com/handy-computer/transcribe.cpp ~/transcribe.cpp
-srv$ cd ~/transcribe.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF && cmake --build build -j2 --target transcribe-cli
-srv$ cp build/bin/transcribe-cli ~/Businesmen_agents/ai-secretary/stt/
+srv$ cd ~/transcribe.cpp && cmake -B build-static -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_EXE_LINKER_FLAGS="-static" && cmake --build build-static -j2 --target transcribe-cli
+srv$ cp build-static/bin/transcribe-cli ~/Businesmen_agents/ai-secretary/stt/
 srv$ cd ~/Businesmen_agents/ai-secretary/stt && curl -L -O https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf/resolve/main/gigaam-v3-e2e-rnnt-Q8_0.gguf
 # (if the build above stops with "Killed signal terminated program cc1plus", the server ran out of memory: rerun that line with -j1)
 # the checksum must be 78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a
@@ -146,7 +146,7 @@ srv$ (crontab -l 2>/dev/null; echo "30 3 * * * $HOME/Businesmen_agents/ai-secret
 | `TELEGRAM_ALLOWED_USERS` | the client's numeric ID, plus yours for the first week |
 | `TELEGRAM_HOME_CHANNEL` | the client's numeric ID |
 | `SECRETARY_SHEET_ID` | the long part of his sheet's address, between `/d/` and `/edit` |
-| `YCLIENTS_MODE` | `live` once you have tokens, otherwise `mock` |
+| `YCLIENTS_MODE` | `live` once you have tokens, `browser` with a collector and no API, otherwise `mock` |
 | `YCLIENTS_PARTNER_TOKEN`, `YCLIENTS_USER_TOKEN` | from the client |
 | `YCLIENTS_CLIENT_SALT` | output of `openssl rand -hex 24`; new for every client |
 | `OPERATOR_ALERT_CHAT` | your alert chat ID |

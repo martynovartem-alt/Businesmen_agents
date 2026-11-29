@@ -24,6 +24,12 @@ add "Утренний план (выходные)"   "0 11 * * 6,0" morning-plan
 add "Итог дня"                   "0 22 * * *"   evening-summary "Send the evening summary for today."
 add "Отчёт по мастерам за месяц" "5 9 1 * *"    monthly-report  "Send last month's report per master."
 
+# Feed mode only: one combined message with yesterday's result of every branch, sent at 08:50 with
+# whatever has arrived by then. A branch whose result is missing is named in the message.
+if [ "${YCLIENTS_MODE:-}" = "feed" ]; then
+  add "Результат по точкам за вчера" "50 8 * * *" daily-results "Send yesterday's combined result of all branches."
+fi
+
 # Weekly cost line to the operator (no model call; Mondays 10:00)
 if [ -n "${OPERATOR_ALERT_CHAT:-}" ]; then
   if grep -qF "Расход за неделю" <<<"$existing"; then echo "exists: Расход за неделю"; else

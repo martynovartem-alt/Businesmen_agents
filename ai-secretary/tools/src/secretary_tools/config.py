@@ -47,12 +47,16 @@ class ReportSettings:
 
 @dataclass
 class YclientsSettings:
-    mode: str = "mock"  # live | mock | blocked
+    mode: str = "mock"  # live | mock | blocked | browser | feed
     base_url: str = "https://api.yclients.com/api/v1"
     # company (branch) id -> display name used in reports
     companies: dict[int, str] = field(default_factory=dict)
     timeout_s: float = 20.0
     page_size: int = 200
+    # browser mode: folder where the outside collector drops its files of totals
+    import_dir: Path = field(default_factory=lambda: _hermes_home() / "local" / "yclients_import")
+    # daily results from the franchise bot: header line in its message -> name shown to the owner
+    feed_branches: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -104,6 +108,10 @@ def load_config(path: str | os.PathLike | None = None) -> ClientConfig:
         companies={int(k): str(v) for k, v in (y.get("companies") or {}).items()},
         timeout_s=float(y.get("timeout_s", 20.0)),
         page_size=int(y.get("page_size", 200)),
+        feed_branches={str(k): str(v) for k, v in (y.get("feed_branches") or {}).items()},
+        # next to the data folder unless client.yaml says otherwise (in Docker: /data/local/yclients_import)
+        import_dir=(Path(os.path.expandvars(str(y["import_dir"]))).expanduser() if y.get("import_dir")
+                    else cfg.data_dir.parent / "yclients_import"),
     )
     r = raw.get("reports", {}) or {}
     cfg.reports = ReportSettings(**{k: v for k, v in r.items() if k in ReportSettings.__dataclass_fields__})

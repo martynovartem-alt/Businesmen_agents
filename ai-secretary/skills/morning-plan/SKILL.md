@@ -9,7 +9,7 @@ You run as a scheduled job in a fresh session. Your final answer is delivered to
 
 ## Steps
 1. Call `morning_plan()` (tasks tool). It already moved undecided items from earlier days to today, and it gives every item its list number `n`.
-2. Call `today_load()` (booking_reports). If it returns `available: false`, write one line "Загрузка: данные сейчас недоступны." and no numbers.
+2. Call `today_load()` (booking_reports). If it returns `not_supported: true` (browser mode: today's load is not collected), leave the load line out and say nothing about it. If it returns `available: false` for any other reason, write one line "Загрузка: данные сейчас недоступны." and no numbers.
 3. If `weekday` in the plan is 1 (Monday), also call `weekly_report()` and add the weekly block (below).
 
 ## Message layout (Russian, one phone screen where possible)
@@ -47,3 +47,5 @@ After the load line:
 Заполняемость по мастерам: Алексей 74% (+3), Мария 68% (−2), ...
 ```
 Signs show the change against `previous_week`. If the report is unavailable, one line saying so and no numbers.
+
+**If the result has `text`** (browser mode: YCLIENTS' own figures per location), put `text` in place of the block above, unchanged. The changes and the 🟢/🔴 marks are already worked out in it; there is no per-master line and no online/admin split in this mode. When `available` is false, `text` is the one line to send.

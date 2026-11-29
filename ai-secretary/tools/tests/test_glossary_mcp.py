@@ -94,7 +94,8 @@ def test_report_server_exposes_only_fixed_read_functions(monkeypatch, tmp_path):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     from secretary_tools.yclients.server import mcp
     tools = _tools(mcp)
-    assert set(tools) == {"monthly_report", "weekly_report", "today_load", "bookings_today"}
+    assert set(tools) == {"monthly_report", "weekly_report", "today_load", "bookings_today",
+                          "save_daily_report", "daily_result"}   # the one writer stores parsed numbers only
     for t in tools.values():                       # frozen-or-live is decided by the period, not by a flag
         assert "refresh" not in t.inputSchema.get("properties", {})
 

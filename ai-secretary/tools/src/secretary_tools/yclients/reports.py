@@ -12,6 +12,11 @@ model passes; it depends only on whether the period is over.
   never copied to the sheet, because a partial row in an append-only sheet would
   stay there for good.
 
+  Browser mode (YCLIENTS_MODE=browser): nothing is computed here. Finished weeks
+  and months arrive as files of totals from an outside collector (imported.py);
+  they are checked, stored and copied to the sheet like any closed period. Today's
+  load and today's bookings do not exist in this mode.
+
   Settling: when an open period was reported and has since ended, the next call
   computes its final numbers and writes its sheet rows. Sheet copies that failed
   are retried the same way. So the День row for a day appears at the first
@@ -33,6 +38,7 @@ from typing import Any, Callable
 
 from ..config import ClientConfig
 from ..sheets import DAY_TAB, MONTH_TAB, WEEK_TAB, Workbook, text
+from . import imported
 from . import metrics as m
 from .model import NO_SHOW, Booking, ReportUnavailable
 from .source import MOCK_COMPANIES, BookingSource
@@ -108,6 +114,10 @@ class ReportEngine:
         return self.cfg.yclients.mode == "mock"
 
     @property
+    def is_browser(self) -> bool:
+        return self.cfg.yclients.mode == "browser"
+
+    @property
     def companies(self) -> dict[int, str]:
         if self.cfg.yclients.companies:
             return self.cfg.yclients.companies
@@ -144,8 +154,57 @@ class ReportEngine:
              period_end.isoformat(), int(final)))
 
     def _unavailable(self, kind: str, key: str, reason: str, **extra: Any) -> dict:
-        return {"available": False, "kind": kind, "key": key, "reason": reason, **extra,
-                "instruction": "Tell the owner in one sentence that this report is unavailable right now. Show no numbers."}
+        instruction = extra.pop(
+            "instruction", "Tell the owner in one sentence that this report is unavailable right now. Show no numbers.")
+        return {"available": False, "kind": kind, "key": key, "reason": reason, **extra, "instruction": instruction}
+
+    def _not_supported(self, kind: str, key: str) -> dict:
+        return self._unavailable(
+            kind, key, "today's load and today's bookings are not collected in this mode", not_supported=True,
+            instruction="Leave this block out of a scheduled message without comment. If the owner asked for it "
+                        "directly, say in one sentence that today's numbers are not collected yet, and name what is: "
+                        "the weekly and monthly reports (browser mode) or yesterday's result and the weekly "
+                        "summary (feed mode). Show no numbers.")
+
+    def _run_imported(self, kind: str, key: str, period: tuple[date, date], load: Callable[[], dict]) -> dict:
+        """Browser mode: serve a finished period from the collector's file, or from the store once it is there."""
+        self._settle()
+        start, end = period
+        today = self.cfg.today()
+        if end >= today:
+            return self._unavailable(
+                kind, key, "this period is not over yet; in browser mode only finished weeks and months exist",
+                not_collected=True, bad_request=start > today,
+                instruction="Tell the owner in one sentence that this period is not over yet and that the report "
+                            "comes after it ends. Show no numbers.")
+        stored = self._stored_final(kind, key)
+        if stored is not None and stored.get("data_source") != imported.DATA_SOURCE:
+            # left by another mode (mock, live): not served here, and the real rows still have to reach the sheet
+            self._db.execute("UPDATE reports SET sheet_written=0 WHERE kind=? AND key=?", (kind, key))
+            stored = None
+        try:
+            payload = load()
+        except ReportUnavailable as e:
+            if stored is not None:      # the file was tidied away or a newer copy is broken: keep the stored report
+                if not isinstance(e, imported.NotCollected):
+                    log.warning("import for %s/%s ignored, serving the stored report: %s", kind, key, e)
+                stored["from_store"] = True
+                return stored
+            return self._unavailable(
+                kind, key, str(e), not_collected=True,
+                instruction="Tell the owner in one sentence that this report has not been collected yet and that "
+                            "it will come as soon as it is. Show no numbers.")
+        except Exception as e:
+            log.exception("import %s/%s failed", kind, key)
+            return self._unavailable(kind, key, f"internal error ({type(e).__name__})")
+        if stored is not None and stored.get("collected_at") == payload["collected_at"]:
+            stored["from_store"] = True
+            return stored
+        payload.update(available=True, kind=kind, key=key, period_closed=True,
+                       computed_at=self.cfg.now().strftime("%Y-%m-%d %H:%M"), data_source=imported.DATA_SOURCE)
+        self._store(kind, key, payload, end, final=True)
+        self._mirror(kind, key, payload)   # appended once; a later re-collection updates the store, not the sheet
+        return payload
 
     def _run(self, kind: str, key: str, period: tuple[date, date], compute: Callable[[], dict],
              refresh: bool = False) -> dict:
@@ -238,6 +297,9 @@ class ReportEngine:
         except BadRequest as e:
             return self._unavailable("monthly", str(month), str(e), bad_request=True)
         key = f"{start.year}-{start.month:02d}"
+        if self.is_browser:
+            return self._run_imported("monthly", key, (start, end), lambda: imported.load_monthly(
+                self.cfg.yclients.import_dir, key, self.companies))
         return self._run("monthly", key, (start, end), lambda: self._compute_monthly(key), refresh)
 
     def _compute_monthly(self, month: str) -> dict:
@@ -305,6 +367,9 @@ class ReportEngine:
                 ws = d - timedelta(days=d.weekday())
         except BadRequest as e:
             return self._unavailable("weekly", str(week_start), str(e), bad_request=True)
+        if self.is_browser:
+            return self._run_imported("weekly", ws.isoformat(), (ws, ws + timedelta(days=6)),
+                                      lambda: imported.load_weekly(self.cfg.yclients.import_dir, ws, self.companies))
         return self._run("weekly", ws.isoformat(), (ws, ws + timedelta(days=6)),
                          lambda: self._compute_weekly(ws), refresh)
 
@@ -364,6 +429,10 @@ class ReportEngine:
                 "masters": rows, "locations": totals}
 
     def _week_rows(self, p: dict) -> tuple[str, list[list]]:
+        if p.get("data_source") == imported.DATA_SOURCE:   # one row per location: this mode has no per-master split
+            return WEEK_TAB, [[date.fromisoformat(p["week_start"]), text(loc), text("все мастера"), v["fill_rate"],
+                               v["visits"], v["new_clients"], v["no_shows"], None, None]
+                              for loc, v in p["locations"].items()]
         return WEEK_TAB, [[date.fromisoformat(p["week_start"]), text(r["location"]), text(r["master"]),
                            r["fill_rate"], r["visits"], r["new_clients"], r["no_shows"], r["bookings_online"],
                            r["bookings_staff"]] for r in p["masters"]]
@@ -374,6 +443,8 @@ class ReportEngine:
             d = _day(day, self.cfg.today())
         except BadRequest as e:
             return self._unavailable("day_load", str(day), str(e), bad_request=True)
+        if self.is_browser:
+            return self._not_supported("day_load", d.isoformat())
         return self._run("day_load", d.isoformat(), (d, d), lambda: self._compute_load(d), refresh)
 
     def _compute_load(self, d: date) -> dict:
@@ -403,6 +474,8 @@ class ReportEngine:
             d = _day(day, self.cfg.today())
         except BadRequest as e:
             return self._unavailable("day_bookings", str(day), str(e), bad_request=True)
+        if self.is_browser:
+            return self._not_supported("day_bookings", d.isoformat())
         return self._run("day_bookings", d.isoformat(), (d, d), lambda: self._compute_bookings(d), refresh)
 
     def _compute_bookings(self, d: date) -> dict:
@@ -442,7 +515,11 @@ def _pct(x: float | None) -> str:
 def format_monthly(p: dict) -> str:
     """the owner's own layout: period line, then one block per master, 👍 on the best value."""
     if not p.get("available"):
+        if p.get("not_collected"):
+            return "Месячный отчёт ещё не собран. Пришлю, как только он будет готов. Цифр пока не показываю."
         return "Месячный отчёт сейчас недоступен: данные YCLIENTS получить не удалось. Цифр не показываю."
+    if p.get("data_source") == imported.DATA_SOURCE:
+        return _format_monthly_browser(p)
     rs, re_ = (date.fromisoformat(x) for x in p["periods"]["return_rate"])
     os_, oe = (date.fromisoformat(x) for x in p["periods"]["other"])
     f = lambda d: f"{d.day}.{d.month:02d}"  # noqa: E731
@@ -468,3 +545,107 @@ def format_monthly(p: dict) -> str:
     if p.get("incomplete"):
         lines += ["", "Неполные данные: " + "; ".join(p["incomplete"])]
     return "\n".join(lines).strip()
+
+
+def _format_monthly_browser(p: dict) -> str:
+    """The same per-master block, filled with YCLIENTS' own figures (browser mode)."""
+    y, mo = p["month"].split("-")
+    lines = [f"Отчёт по мастерам за {imported.MONTHS_RU[int(mo) - 1]} {y}. Цифры YCLIENTS; "
+             "возвращаемость считается от базы клиентов за 60 дней."]
+    best = p.get("best", {})
+    thumb = lambda k, r: " 👍" if r["master"] in best.get(k, []) else ""  # noqa: E731
+    money = lambda x: _num(x, 0 if float(x).is_integer() else 2)  # noqa: E731
+    many = len(p.get("locations", {})) > 1
+    for loc, info in p.get("locations", {}).items():
+        if many:
+            lines += ["", f"{loc}"]
+        for r in (r for r in p["masters"] if r["location"] == loc):
+            came_back = ""
+            if r.get("returned") is not None and r.get("return_base") is not None:
+                came_back = f" ({r['returned']} из {r['return_base']})"
+            new = f"{r['new_clients']}"
+            if r.get("clients") is not None:
+                new += f" из {r['clients']}"
+            lines += [
+                "",
+                f"{r['master']}:",
+                f"Возвращаемость {_pct(r['return_rate'])}{came_back}{thumb('return_rate', r)}",
+                f"Заполняемость {_pct(r['fill_rate'])}{thumb('fill_rate', r)}",
+                "Средний чек " + (f"{money(r['average_check'])} ₽" if r["average_check"] is not None else "нет данных")
+                + thumb("average_check", r),
+                f"•Новые клиенты {new}{thumb('new_clients', r)}",
+                f"•Допуслуги {r['addons']}{thumb('addons', r)}",
+            ]
+        notes = []
+        if info.get("fill_rate") is not None:
+            notes.append(f"Заполняемость по точке в целом {_pct(info['fill_rate'])} "
+                         "(среднее YCLIENTS, оно ниже, чем у каждого мастера)")
+        if info.get("skipped"):
+            notes.append("Не вошли (нет визитов или не мастера): " + ", ".join(info["skipped"]))
+        if notes:
+            lines += [""] + notes
+    if p.get("incomplete"):
+        lines += ["", "Неполные данные: " + "; ".join(p["incomplete"])]
+    return "\n".join(lines).strip()
+
+
+_MONTHS_GEN = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
+               "сентября", "октября", "ноября", "декабря")
+
+
+def _span(start: date, end: date) -> str:
+    if start.month == end.month:
+        return f"{start.day}–{end.day} {_MONTHS_GEN[end.month - 1]}"
+    return f"{start.day} {_MONTHS_GEN[start.month - 1]} – {end.day} {_MONTHS_GEN[end.month - 1]}"
+
+
+def _delta(cur, prev, *, good_up: bool = True, unit: str = "") -> str:
+    """Change against the week before, already worked out, so the model never does the arithmetic."""
+    if cur is None or prev is None:
+        return ""
+    d = round(cur - prev, 1)
+    if d == 0:
+        return " (без изменений)"
+    mark = "🟢" if (d > 0) == good_up else "🔴"
+    size = _num(abs(d), 0 if float(d).is_integer() else 1)      # "70 000", "3.5"; never 7e+04
+    return f" {mark} {'+' if d > 0 else '−'}{size}{unit}"
+
+
+def format_weekly(p: dict) -> str:
+    """Browser mode: one ready block per branch for a finished week, in the layout the operator approved.
+
+    Rises in no-shows and cancellations are marked red, rises in everything else green.
+    """
+    if not p.get("available"):
+        if p.get("not_collected"):
+            return "Сводка за неделю ещё не собрана. Пришлю, как только она будет готова. Цифр пока не показываю."
+        return "Сводка за неделю сейчас недоступна: данные YCLIENTS получить не удалось. Цифр не показываю."
+    start, end = date.fromisoformat(p["week_start"]), date.fromisoformat(p["week_end"])
+    money = lambda x: _num(x, 0 if float(x).is_integer() else 2)  # noqa: E731
+    blocks = []
+    for loc, v in p["locations"].items():
+        pv = v.get("previous_week") or {}
+        lines = [
+            f"Сводка за неделю · {loc} · {_span(start, end)}",
+            f"Заполняемость {_pct(v['fill_rate'])}{_delta(v['fill_rate'], pv.get('fill_rate'), unit=' п.п.')}",
+            f"Визитов {v['visits']}{_delta(v['visits'], pv.get('visits'))}",
+            f"Новых клиентов {v['new_clients']}{_delta(v['new_clients'], pv.get('new_clients'))}",
+        ]
+        missed = f"Клиентов не пришло {v['no_shows']}{_delta(v['no_shows'], pv.get('no_shows'), good_up=False)}"
+        by_master = v.get("no_shows_by_master") or {}
+        if by_master:
+            missed += ": " + ", ".join(f"{m} ×{n}" for m, n in sorted(by_master.items(), key=lambda kv: (-kv[1], kv[0])))
+        lines.append(missed)
+        if "cancelled" in v:
+            lines.append(f"Отмен {v['cancelled']}{_delta(v['cancelled'], pv.get('cancelled'), good_up=False)}")
+        if "bookings" in v:
+            lines.append(f"Записей {v['bookings']}{_delta(v['bookings'], pv.get('bookings'))}")
+        if v.get("average_check") is not None:
+            lines.append(f"Средний чек {money(v['average_check'])} ₽"
+                         f"{_delta(v['average_check'], pv.get('average_check'))}")
+        if not pv:
+            lines.append("Сравнения с прошлой неделей нет: это первая собранная неделя.")
+        blocks.append("\n".join(lines))
+    if p.get("incomplete"):
+        blocks.append("Неполные данные: " + "; ".join(p["incomplete"]))
+    return "\n\n".join(blocks)

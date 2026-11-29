@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "kind": "monthly",
+  "month": "2026-01",
+  "collected_at": "2026-02-01 01:24",
+  "branches": [
+    {
+      "company_id": 123456,
+      "salon_fill_rate": 41.0,
+      "masters": [
+        {"master": "Алексей (пример)", "fill_rate": 55.5, "average_check": 1900, "visits": 120,
+         "return_rate": 34, "returned": 25, "return_base": 74, "new_clients": 30, "clients": 110, "addons": 12},
+        {"master": "Мария (пример)", "fill_rate": 47.0, "average_check": 2050.5, "visits": 96,
+         "return_rate": 41, "returned": 28, "return_base": 68, "new_clients": 18, "clients": 90, "addons": 7}
+      ],
+      "skipped": ["Администратор (пример)"]
+    }
+  ]
+}

@@ -39,7 +39,7 @@ Not secret, but wrong values send messages to the wrong place or nowhere.
 
 | Variable | Values | Default | What it does |
 |---|---|---|---|
-| `YCLIENTS_MODE` | `mock`, `live`, `blocked` | `mock` | `mock` answers with labelled test data, `live` reads the real account, `blocked` simulates an outage for testing |
+| `YCLIENTS_MODE` | `mock`, `live`, `browser`, `feed`, `blocked` | `mock` | `mock` answers with labelled test data, `live` reads the real account through the API, `browser` reads files of totals from an outside collector while the API is not available ([YCLIENTS_BROWSER.md](YCLIENTS_BROWSER.md); no tokens needed), `feed` uses the daily results the franchise's own bot posts in Telegram ([DAILY_FEED.md](DAILY_FEED.md); no tokens needed), `blocked` simulates an outage for testing |
 | `AUDIO_KEEP_DAYS` | a number of days | `7` | How long a copy of each voice message is kept for debugging. `0` keeps none |
 | `HERMES_UID`, `HERMES_GID` | numbers | `1000` | The user and group that own `data/` on the host. Set them only if `id -u` on the server prints something other than 1000 |
 
@@ -64,7 +64,7 @@ A new client needs a new value for every line here. Nothing is shared between cl
 - [ ] `OPERATOR_ALERT_CHAT`
 - [ ] `SECRETARY_SHEET_ID`, and the sheet shared with the service-account email as Editor
 - [ ] `secrets/google-sa.json`
-- [ ] `YCLIENTS_PARTNER_TOKEN`, `YCLIENTS_USER_TOKEN`, and `YCLIENTS_MODE=live`
+- [ ] `YCLIENTS_PARTNER_TOKEN`, `YCLIENTS_USER_TOKEN`, and `YCLIENTS_MODE=live` (or `YCLIENTS_MODE=browser` and no tokens while the API is not available)
 - [ ] `YCLIENTS_CLIENT_SALT`
 - [ ] Branch IDs in `data/local/client.yaml` (these are settings, not environment)
 
@@ -76,3 +76,5 @@ docker compose up -d
 # confirm it started cleanly
 docker compose logs --since 2m
 ```
+
+How to change the key, the model or the effort on a running install: see "Changing the key, the model or the effort" in [SETUP_VM.md](SETUP_VM.md), section 12.

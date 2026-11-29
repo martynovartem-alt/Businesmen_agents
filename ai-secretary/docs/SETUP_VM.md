@@ -159,18 +159,21 @@ vm$ cd ~/Businesmen_agents/ai-secretary/stt && sha256sum gigaam-v3-e2e-rnnt-Q8_0
 # must print 78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a
 ```
 
-Build the recogniser natively in the VM, statically, so the binary also runs inside the container:
+Build the recogniser natively in the VM as a fully static binary. The container has an older system library (glibc) than the VM, so a normally linked binary fails inside it with `version 'GLIBC_2.xx' not found`; `-static` removes that dependency:
 
 ```bash
 # install the compiler, CMake, git and ffmpeg
 vm$ sudo apt-get update && sudo apt-get install -y build-essential cmake git ffmpeg
 # download the transcribe.cpp source
 vm$ git clone https://github.com/handy-computer/transcribe.cpp ~/transcribe.cpp
-# configure a static release build and compile only the command-line recogniser
-vm$ cd ~/transcribe.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-      && cmake --build build -j2 --target transcribe-cli
+# configure a fully static release build and compile only the command-line recogniser
+vm$ cd ~/transcribe.cpp && cmake -B build-static -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_EXE_LINKER_FLAGS="-static" \
+      && cmake --build build-static -j2 --target transcribe-cli
+# confirm it is static: must print "not a dynamic executable"
+vm$ ldd build-static/bin/transcribe-cli
 # copy the finished binary next to the model
-vm$ cp build/bin/transcribe-cli ~/Businesmen_agents/ai-secretary/stt/
+vm$ cp build-static/bin/transcribe-cli ~/Businesmen_agents/ai-secretary/stt/
 ```
 
 The build compiles two files at a time (`-j2`) on purpose. With a bare `-j` it compiles everything at once, runs out of memory and stops with `c++: fatal error: Killed signal terminated program cc1plus`. If you still see that message, run the same `cmake --build` line again with `-j1`; it continues from where it stopped. Lines starting with `warning:` are harmless.
@@ -272,18 +275,7 @@ Fill in: `OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `
 
 `YCLIENTS_CLIENT_SALT` must be 16 or more random characters. Leave `SECRETARY_SHEET_ID` empty to run without a sheet: tasks are then kept locally and copied to the sheet once you set it.
 
-**Choosing the model.** The model is set in `config.yaml` under `model.default`, as an OpenRouter model ID from openrouter.ai/models. The repo default is `anthropic/claude-haiku-5.5`; `~anthropic/claude-sonnet-latest` is the stronger and about 20 times dearer option. To try another one, edit the copy the running assistant uses and restart:
-
-```bash
-# open the live config (the repo copy is only applied on the very first start)
-vm$ nano data/hermes/config.yaml
-# restart so the new model takes effect
-vm$ docker compose restart
-# confirm the config is still valid
-vm$ docker compose exec secretary hermes config check
-```
-
-Pick a model that supports tool calling and has at least 64K of context; Hermes refuses smaller ones at start-up. Test a new model on a real seven-item dictation before trusting it: cheaper models make more mistakes splitting Russian speech into tasks.
+The model is set in `config.yaml` (`model.default`); the repo default is `anthropic/claude-haiku-5.5`. To change the key, the model or the effort later, see "Changing the key, the model or the effort" in section 12.
 
 Secrets stay in this one file. The container reads them from its environment, and the start-up script copies none of them anywhere.
 
@@ -376,12 +368,73 @@ vm$ docker compose exec secretary secretary-ops stats     # capture days, correc
 ```
 
 - **Change code or skills:** edit in git, `git pull` on the VM, `docker compose up -d --build`. Skills and SOUL.md are refreshed from the image on every start; `config.yaml` in `data/hermes/` is kept (edit it there; to take the repo version again delete `data/hermes/.secretary-config-installed` and restart).
-- **Skills the agent writes itself** land in `data/hermes/skills/` next to the core ones. Review them weekly: `ls -lt data/hermes/skills/` and diff anything new. The five core skills are replaced from the image on every start, so an edit the agent makes to one of them does not survive a restart.
+- **Skills the agent writes itself** land in `data/hermes/skills/` next to the core ones. Review them weekly: `ls -lt data/hermes/skills/` and diff anything new. The core skills are replaced from the image on every start, so an edit the agent makes to one of them does not survive a restart.
 - **Booking numbers, frozen or live.** A period that is over (yesterday, last week, last month) is computed once, stored, and always answered with the same numbers; its rows are written to the sheet once. A period still running (today, this week, this month) is computed fresh on every question and the answer says "на HH:MM"; it is never written to the sheet. So the День row for a day appears the next morning, with that day's final numbers. To recompute a finished period after changing a formula, use `secretary-ops fixture-check` or delete its line from `data/local/data/reports.db`.
 - **"Отчёт недоступен: missing field ..."** in live mode means a booking record did not have a field the reports need. The tool refuses to guess. Check the field names in `tools/src/secretary_tools/yclients/source.py` (`LiveSource`) against the YCLIENTS API and fix them there.
+- **Writing a skill, changing one, or bringing one from another Hermes:** [SKILLS.md](SKILLS.md).
+- **Daily results from the franchise's bot:** `YCLIENTS_MODE=feed` stores the bot's daily Telegram message and builds yesterday's line and the weekly summary from it: [DAILY_FEED.md](DAILY_FEED.md).
+- **No YCLIENTS API yet:** `YCLIENTS_MODE=browser` reads weekly and monthly totals from files written by an outside collector. Setup and file format: [YCLIENTS_BROWSER.md](YCLIENTS_BROWSER.md).
 - **Market research (idea brainstorm) is off.** The skill is in `skills-p1/`; read `skills-p1/README.md` before turning it on.
 - **Upgrade Hermes:** build the new tag, run it on a copy of `data/` with a test bot token, then switch the tag in compose.
 - **Cost:** a weekly cost line (`hermes insights --days 7`) arrives in your alert chat on Mondays at 10:00; any time: `docker compose exec secretary hermes insights --days 30`. Keep the credit limit on the OpenRouter key; openrouter.ai/activity shows cost per model and per day. At day 30 read token totals per job type and decide which model each job uses (`cron.model` in `config.yaml` moves scheduled jobs to another model).
+
+### Changing the key, the model or the effort
+
+None of these needs a rebuild: edit a file on the VM, then restart the container.
+
+| What | File | Line | Then run |
+|---|---|---|---|
+| API key | `.env` | `OPENROUTER_API_KEY=` | `docker compose up -d` |
+| Model | `data/hermes/config.yaml` | `model:` → `default:` | `docker compose restart` |
+| Effort | `data/hermes/config.yaml` | `agent:` → `reasoning_effort:` | `docker compose restart` |
+
+**Key.** Create the new key at openrouter.ai/keys with a credit limit, then delete the old one there.
+
+```bash
+# go to the project folder
+vm$ cd ~/Businesmen_agents/ai-secretary
+# open the secrets file and replace the value of OPENROUTER_API_KEY
+vm$ nano .env
+# recreate the container so it reads the new .env (a plain "restart" keeps the old key)
+vm$ docker compose up -d
+# watch the log: a wrong key shows as a 401 error on the first message
+vm$ docker compose logs -f
+```
+
+**Model.** Edit the live copy in `data/hermes/`. The `config.yaml` in the project root is only applied on the very first start.
+
+```bash
+# open the live config and change model.default to an ID from openrouter.ai/models
+vm$ nano data/hermes/config.yaml
+# restart so the new model takes effect
+vm$ docker compose restart
+# confirm the config is still valid
+vm$ docker compose exec secretary hermes config check
+```
+
+```yaml
+model:
+  provider: openrouter
+  default: "anthropic/claude-haiku-5.5"   # for example "~anthropic/claude-sonnet-latest" or "openai/gpt-6-luna"
+```
+
+Pick a model that supports tool calling and has at least 64K of context; Hermes refuses smaller ones at start-up. Test a new model on a real seven-item dictation before trusting it: cheaper models make more mistakes splitting Russian speech into tasks.
+
+**Effort.** How much the model thinks before it answers. Levels: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`. With the line absent the model's own default applies. Higher effort costs more tokens and time.
+
+```bash
+# open the live config and add or change the line under "agent:"
+vm$ nano data/hermes/config.yaml
+# restart so the new level takes effect
+vm$ docker compose restart
+```
+
+```yaml
+agent:
+  reasoning_effort: "low"
+```
+
+To make a change the default for new installs as well, edit `config.yaml` in the project root too and push it.
 
 ---
 
@@ -454,6 +507,7 @@ Stop the VM on the Mac only after the first morning plan arrives from the new se
 | "Conflict: terminated by other getUpdates request" in logs | the same bot token runs somewhere else | stop the other instance |
 | Tasks not appearing in the sheet | sheet not shared with the service-account email, wrong ID | `secretary-ops sheet-test` shows the error; `secretary-ops stats` shows how many rows are waiting. Tasks are kept locally and sent when it works |
 | Voice messages ignored or empty | STT binary/model path, ffmpeg, `STT_ARGS` missing `-o {out}` | run §6 test inside the container: `docker compose exec secretary bash /opt/secretary/transcribe.sh /path/x.ogg /tmp/o && cat /tmp/o/transcript.txt` |
+| Voice fails; log says `version 'GLIBC_2.xx' not found (required by /opt/stt/transcribe-cli)` | the recogniser was built without `-static` and needs a newer system library than the container has | rebuild it as in §6 (the `-DCMAKE_EXE_LINKER_FLAGS="-static"` line), check `ldd` prints "not a dynamic executable", copy it into `stt/`; no restart needed |
 | Morning plan missed | Mac asleep, VM stopped, job paused | `pmset -g`, `multipass list`, `hermes cron list`; the alert chat gets failure notices |
 | Reports say unavailable | YCLIENTS token, salt shorter than 16 characters, branch IDs, API down, or a field name that does not match the API | `secretary-ops yclients-check` prints the reason |
 | Building the recogniser stops with "Killed signal terminated program cc1plus" | the VM ran out of memory while compiling | run the `cmake --build` line again with `-j1`; check memory with `free -h` |

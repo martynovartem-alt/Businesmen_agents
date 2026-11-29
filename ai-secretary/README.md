@@ -10,6 +10,10 @@ Built on Hermes Agent (pinned v2026.9.24) with a model reached through OpenRoute
 
 **No client data lives in this repo.** The client's glossary, sheet ID, branch IDs, report figures and recordings stay on the host under `data/`, `secrets/` and `stt/`, which git ignores. Names, figures and task lists in the examples and tests are invented or anonymised.
 
+**Skills:** [docs/SKILLS.md](docs/SKILLS.md) explains how to write a skill, change one, or bring one over from another Hermes.
+
+**YCLIENTS without the API:** two stand-ins. [docs/DAILY_FEED.md](docs/DAILY_FEED.md): the franchise's own bot posts a daily result in Telegram and the assistant stores it. [docs/YCLIENTS_BROWSER.md](docs/YCLIENTS_BROWSER.md): an outside collector hands over weekly and monthly totals as files.
+
 ## How it fits together
 
 ```
@@ -35,7 +39,8 @@ Hermes cron ──► fresh session per job ──► morning-plan / evening-sum
 | `SOUL.md` | Persona and rules (system prompt) |
 | `config.yaml` | Hermes settings: model, time zone, toolsets, MCP servers, STT |
 | `distribution.yaml` | Hermes profile manifest |
-| `skills/` | Installed: `secretary-capture`, `morning-plan`, `evening-summary`, `monthly-report`, `first-run` |
+| `skills/` | Installed: `secretary-capture`, `morning-plan`, `evening-summary`, `monthly-report`, `yclients-reports`, `daily-feed`, `daily-results`, `first-run` |
+| `collector/` | `secretary_export.py`: the file writer an outside YCLIENTS collector uses in browser mode. Not installed in the image |
 | `skills-p1/` | Written but not installed: `idea-brainstorm` (needs web access; see its README) |
 | `tools/` | Python package: MCP servers `tasks` and `booking_reports`, glossary fix for STT, `secretary-ops` operator CLI, tests |
 | `config/` | Examples of the client settings and glossary |

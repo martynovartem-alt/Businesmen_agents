@@ -19,12 +19,14 @@ from mcp.server.fastmcp import FastMCP
 
 from ..config import load_config
 from ..sheets import open_workbook
-from .reports import ReportEngine, format_monthly
+from .feed import DailyFeed
+from .reports import ReportEngine, format_monthly, format_weekly
 from .source import make_source
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s reports %(message)s")
 mcp = FastMCP("booking_reports")
 _engine: ReportEngine | None = None
+_feed: DailyFeed | None = None
 
 
 def engine() -> ReportEngine:
@@ -42,10 +44,14 @@ def engine() -> ReportEngine:
 def monthly_report(month: str | None = None) -> dict:
     """Monthly report per master (return rate, fill rate, average check, new clients, add-ons).
 
+    In feed mode the report is per branch, added up from the daily results, with no per-master split.
     month = 'YYYY-MM' (default: last month). `text` is ready to send in the owner's layout;
     send it as is, including any test-data or "month not finished" line it carries.
     """
-    p = engine().monthly(month)
+    e = engine()
+    if e.cfg.yclients.mode == "feed":
+        return feed().month(month)      # per branch, added up from the daily results; no per-master split
+    p = e.monthly(month)
     p["text"] = format_monthly(p)
     return p
 
@@ -53,21 +59,69 @@ def monthly_report(month: str | None = None) -> dict:
 @mcp.tool()
 def weekly_report(week_start: str | None = None) -> dict:
     """Weekly digest per location and master vs the previous week: fill rate, visits,
-    new clients, no-shows, bookings by channel. Default: last full Mon..Sun week."""
-    return engine().weekly(week_start)
+    new clients, no-shows, bookings by channel. Default: last full Mon..Sun week.
+
+    When the result has `text` (browser mode: YCLIENTS' own figures per location, collected
+    after the week ends), send `text` as is: the changes against the week before are already in it.
+    """
+    e = engine()
+    if e.cfg.yclients.mode == "feed":
+        return feed().week(week_start)
+    p = e.weekly(week_start)
+    if e.is_browser:
+        p["text"] = format_weekly(p)
+    return p
 
 
 @mcp.tool()
 def today_load(day: str | None = None) -> dict:
-    """Load per location and master for a day (default today): booked time against working time, percent."""
-    return engine().day_load(day)
+    """Load per location and master for a day (default today): booked time against working time, percent.
+
+    `not_supported: true` means this number is not collected in the current mode: follow `instruction`.
+    """
+    e = engine()
+    if e.cfg.yclients.mode == "feed":
+        return e._not_supported("day_load", str(day or ""))
+    return e.day_load(day)
 
 
 @mcp.tool()
 def bookings_today(day: str | None = None) -> dict:
     """Bookings created on a day (default today) by channel (online / staff) and lead time
-    (same day / in advance), plus no-shows per master for that day."""
-    return engine().day_bookings(day)
+    (same day / in advance), plus no-shows per master for that day.
+
+    `not_supported: true` means this number is not collected in the current mode: follow `instruction`.
+    """
+    e = engine()
+    if e.cfg.yclients.mode == "feed":
+        return e._not_supported("day_bookings", str(day or ""))
+    return e.day_bookings(day)
+
+
+def feed() -> DailyFeed:
+    global _feed
+    if _feed is None:
+        _feed = DailyFeed(engine().cfg, engine().wb)
+    return _feed
+
+
+@mcp.tool()
+def save_daily_report(text: str) -> dict:
+    """Store a daily result from the franchise's YCLIENTS bot: a message with a branch name, the line
+    "Результат работы за ДД.ММ.ГГГГ:" and lines such as "Общий доход: ...", "Всего записей: ...".
+
+    Pass the whole message text unchanged. It is read by fixed rules here, so do not summarise, fix or
+    retype it. If `ok` is false nothing was stored: follow `instruction`. If `ok` is true reply with `text`.
+    """
+    return feed().save(text)
+
+
+@mcp.tool()
+def daily_result(day: str | None = None) -> dict:
+    """The stored daily results of all branches for one day, combined (default: yesterday). day = 'YYYY-MM-DD'.
+    `text` is ready to send as is: totals, one line per branch, and "(!) Нет отчёта из ..." for every
+    branch whose result has not arrived. When `available` is false, send `text` and no numbers."""
+    return feed().day(day)
 
 
 def main() -> None:

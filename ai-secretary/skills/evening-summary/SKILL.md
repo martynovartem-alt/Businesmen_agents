@@ -9,7 +9,7 @@ You run as a scheduled job in a fresh session. Your final answer is delivered to
 
 ## Steps
 1. Call `evening_summary()` (tasks tool).
-2. Call `bookings_today()` (booking_reports). If `available: false`, one line saying the booking data is unavailable, no numbers.
+2. Call `bookings_today()` (booking_reports). If it returns `not_supported: true` (browser mode: today's bookings are not collected), leave the bookings line out and say nothing about it. If `available: false` for any other reason, one line saying the booking data is unavailable, no numbers.
 3. If `weekday` in the summary is 7 (Sunday), call `weekly_digest()` and add the weekly block.
 
 ## Message layout

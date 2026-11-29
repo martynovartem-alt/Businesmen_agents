@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "kind": "weekly",
+  "week_start": "2026-01-05",
+  "collected_at": "2026-01-12 01:04",
+  "branches": [
+    {
+      "company_id": 123456,
+      "current":  {"fill_rate": 48.5, "visits": 74, "new_clients": 12, "no_shows": 3, "cancelled": 6, "bookings": 88, "average_check": 1900},
+      "previous": {"fill_rate": 45.0, "visits": 70, "new_clients": 15, "no_shows": 2, "cancelled": 4, "bookings": 81, "average_check": 1850},
+      "no_shows_by_master": {"Алексей (пример)": 2, "Мария (пример)": 1}
+    }
+  ]
+}

@@ -3,6 +3,7 @@
   secretary-ops init-sheet             create tabs, headers and _meta in the configured sheet
   secretary-ops sheet-test             write one test task, read it back, mark it dropped
   secretary-ops yclients-check         list locations' staff and pull one day of bookings (live)
+  secretary-ops import-check           browser mode: check the collector's files in the import folder
   secretary-ops finance-refused        acceptance 7: the YCLIENTS user must be refused finance data
   secretary-ops fixture-check          acceptance 5: compare a computed monthly report to a CSV
   secretary-ops pii-scan <dir>         acceptance 6: search run traces for phone numbers / names
@@ -83,6 +84,37 @@ def cmd_yclients_check(cfg, a):
             b = bs[0]
             print("   sample (no client data):", b.start, b.length_min, "min, attendance", b.attendance,
                   "online" if b.online else "staff", f"{b.revenue:.0f} RUB", len(b.services), "services")
+
+
+def cmd_import_check(cfg, a):
+    """Browser mode: check every collector file and print a totals-only summary. Exit 1 if any file is refused."""
+    from .yclients import imported
+    from .yclients.model import ReportUnavailable
+    folder = Path(a.dir) if a.dir else cfg.yclients.import_dir
+    files = sorted(folder.glob("weekly-*.json")) + sorted(folder.glob("monthly-*.json"))
+    if not files:
+        sys.exit(f"no weekly-*.json or monthly-*.json in {folder}")
+    if not cfg.yclients.companies:
+        sys.exit("yclients.companies in client.yaml is empty: add the branch IDs and names first")
+    bad = 0
+    for f in files:
+        kind, _, key = f.stem.partition("-")
+        try:
+            if kind == "weekly":
+                p = imported.load_weekly(folder, date.fromisoformat(key), cfg.yclients.companies)
+                print(f"ok   {f.name}: " + "; ".join(
+                    f"{loc}: fill {v['fill_rate']}%, visits {v['visits']}, new {v['new_clients']}, "
+                    f"no-shows {v['no_shows']}" for loc, v in p["locations"].items()))
+            else:
+                p = imported.load_monthly(folder, key, cfg.yclients.companies)
+                print(f"ok   {f.name}: {len(p['masters'])} masters in {len(p['locations'])} location(s)")
+            for line in p["incomplete"]:
+                print("     note:", line)
+        except (ReportUnavailable, ValueError) as e:
+            bad += 1
+            print(f"FAIL {f.name}: {e}")
+    if bad:
+        sys.exit(1)
 
 
 def cmd_finance_refused(cfg, a):
@@ -182,6 +214,7 @@ def main() -> None:
     sub.add_parser("sheet-test")
     p = sub.add_parser("yclients-check"); p.add_argument("--day")
     sub.add_parser("finance-refused")
+    p = sub.add_parser("import-check"); p.add_argument("--dir")
     p = sub.add_parser("fixture-check"); p.add_argument("--month", required=True); p.add_argument("--csv", required=True)
     p = sub.add_parser("pii-scan"); p.add_argument("dir"); p.add_argument("--names")
     p = sub.add_parser("stats"); p.add_argument("--days", type=int, default=30)
@@ -189,7 +222,7 @@ def main() -> None:
     cfg = load_config()
     drop_privileges(cfg.data_dir)
     {"init-sheet": cmd_init_sheet, "sheet-test": cmd_sheet_test, "yclients-check": cmd_yclients_check,
-     "finance-refused": cmd_finance_refused, "fixture-check": cmd_fixture_check,
+     "finance-refused": cmd_finance_refused, "import-check": cmd_import_check, "fixture-check": cmd_fixture_check,
      "pii-scan": cmd_pii_scan, "stats": cmd_stats}[a.cmd](cfg, a)
 
 

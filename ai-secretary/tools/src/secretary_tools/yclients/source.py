@@ -272,4 +272,10 @@ def make_source(mode: str, base_url: str = "", timeout_s: float = 20.0, page_siz
         return MockSource()
     if mode == "blocked":
         return BlockedSource()
-    return BlockedSource(f"YCLIENTS_MODE {mode!r} is not one of live, mock, blocked")
+    if mode == "feed":
+        # daily results arrive as messages from the franchise bot (feed.py); there are no booking records to read
+        return BlockedSource("booking records are not available in feed mode")
+    if mode == "browser":
+        # weekly and monthly totals come from files (imported.py); there are no booking records to read
+        return BlockedSource("booking records are not available in browser mode")
+    return BlockedSource(f"YCLIENTS_MODE {mode!r} is not one of live, mock, blocked, browser, feed")
