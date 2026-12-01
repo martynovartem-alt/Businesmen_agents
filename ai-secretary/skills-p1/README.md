@@ -1,5 +1,8 @@
 # Skills that are written but not installed
 
+Note: thinking something up without web research is now the installed skill `creative-session`
+(docs/CREATIVE.md). `idea-brainstorm` below stays parked because it needs web access.
+
 `idea-brainstorm` (PRD S16, P1) is kept here and is **not** copied into the image.
 
 ## Why it is off

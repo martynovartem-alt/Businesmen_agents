@@ -20,6 +20,8 @@ secretary-tasks-mcp = "secretary_tools.tasks.server:main"
 secretary-reports-mcp = "secretary_tools.yclients.server:main"
 secretary-glossary-fix = "secretary_tools.stt.glossary_fix:main"
 secretary-ops = "secretary_tools.ops:main"
+secretary-creative-mcp = "secretary_tools.creative.server:main"
+secretary-competitors-mcp = "secretary_tools.competitors.server:main"
 
 [build-system]
 requires = ["setuptools>=68"]

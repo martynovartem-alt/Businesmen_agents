@@ -30,7 +30,7 @@ agent:
 # the subagent tasks, reports and web together. See skills-p1/README.md before
 # turning research on.
 platform_toolsets:
-  telegram: [mcp-tasks, mcp-booking_reports, memory, skills, cronjob]
+  telegram: [mcp-tasks, mcp-booking_reports, mcp-creative, memory, skills, cronjob]
   cron: [mcp-tasks, mcp-booking_reports, memory, skills]
 
 delegation:
@@ -69,6 +69,15 @@ mcp_servers:
       YCLIENTS_USER_TOKEN: "${YCLIENTS_USER_TOKEN}"
       YCLIENTS_CLIENT_SALT: "${YCLIENTS_CLIENT_SALT}"
     timeout: 300                    # the monthly report reads a long history
+
+  # Creative sessions: the writing is done by a second, stronger model (client.yaml: creative.model).
+  # This server holds only the model key; it cannot read tasks or reports, and the model it calls has no tools.
+  creative:
+    command: /usr/local/bin/secretary-creative-mcp
+    env:
+      SECRETARY_CONFIG: "${SECRETARY_CONFIG}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY}"
+    timeout: 240
 
 # --- voice -----------------------------------------------------------------
 # GigaAM-v3 through transcribe.cpp, run locally; command set in .env as

@@ -7,6 +7,7 @@
   secretary-ops finance-refused        acceptance 7: the YCLIENTS user must be refused finance data
   secretary-ops fixture-check          acceptance 5: compare a computed monthly report to a CSV
   secretary-ops pii-scan <dir>         acceptance 6: search run traces for phone numbers / names
+  secretary-ops competitors-probe      test tour: what each map service really returns for one address
   secretary-ops stats                  task-store success measures
 
 Run as root (`docker compose exec` does), these commands first switch to the user
@@ -201,6 +202,60 @@ def cmd_pii_scan(cfg, a):
     sys.exit(1 if hits else 0)
 
 
+def cmd_competitors_probe(cfg, a):
+    """Test tour of the map services with the real keys. Prints field names and counts, then the report."""
+    import re
+    from .competitors.finder import DGIS_URL, YANDEX_URL, Finder, FinderError
+    f = Finder(cfg)
+    where = a.where or next(iter(cfg.competitors.branches), "")
+    if not where:
+        sys.exit("give --where '<branch name or full address>' (no branches are set in client.yaml)")
+    address = next((v for k, v in cfg.competitors.branches.items() if k.casefold() == where.casefold()), where)
+    wanted = re.compile(r"rating|review|score|price|cost|стоим|цен", re.I)
+
+    def keys(node, path="", found=None):
+        found = set() if found is None else found
+        if isinstance(node, dict):
+            for k, v in node.items():
+                found.add(f"{path}{k}"); keys(v, f"{path}{k}.", found)
+        elif isinstance(node, list) and node:
+            keys(node[0], path, found)
+        return found
+
+    def show(name, key, geocode, url, params, first):
+        print(f"\n== {name} ==")
+        if not key:
+            print("key: not set, source is off"); return None
+        try:
+            centre = geocode(address)
+            data = f._get(url, params(centre), name)
+        except FinderError as e:
+            print(f"FAILED: {e}"); return None
+        items = first(data)
+        print(f"address found: yes · places in the first page: {len(items)}")
+        if items:
+            ks = sorted(keys(items[0]))
+            print("fields of one place:", ", ".join(ks))
+            hit = [k for k in ks if wanted.search(k)]
+            print("rating / review / price fields:", ", ".join(hit) if hit else "NONE")
+        return centre
+
+    show("Yandex", f.yandex_key, f.yandex_geocode, YANDEX_URL,
+         lambda c: {"apikey": f.yandex_key, "text": cfg.competitors.category, "type": "biz", "lang": "ru_RU",
+                    "ll": f"{c[1]},{c[0]}", "spn": "0.03,0.02", "rspn": 1, "results": 10},
+         lambda d: d.get("features") or [])
+    show("2GIS", f.dgis_key, f.dgis_geocode, DGIS_URL,
+         lambda c: {"key": f.dgis_key, "q": cfg.competitors.category, "point": f"{c[1]},{c[0]}", "radius": a.radius,
+                    "type": "branch", "page_size": 10, "fields": "items.point,items.reviews,items.address_name"},
+         lambda d: (d.get("result") or {}).get("items") or [])
+    r = f.find(where, a.radius)
+    print("\n== the report the owner would get ==")
+    print(r["text"] if r.get("ok") else f"NO REPORT: {r.get('reason')}")
+    if r.get("ok"):
+        rated = sum(1 for c in r["competitors"] if c["rating"] is not None)
+        print(f"\nshown: {len(r['competitors'])} of {r['found']} · with a rating: {rated}")
+
+
 def cmd_stats(cfg, a):
     from .tasks.store import TaskStore
     wb = open_workbook(cfg.sheet_id, cfg.google_key_path) if cfg.sheet_id else None
@@ -217,13 +272,14 @@ def main() -> None:
     p = sub.add_parser("import-check"); p.add_argument("--dir")
     p = sub.add_parser("fixture-check"); p.add_argument("--month", required=True); p.add_argument("--csv", required=True)
     p = sub.add_parser("pii-scan"); p.add_argument("dir"); p.add_argument("--names")
+    p = sub.add_parser("competitors-probe"); p.add_argument("--where"); p.add_argument("--radius", type=int, default=1000)
     p = sub.add_parser("stats"); p.add_argument("--days", type=int, default=30)
     a = ap.parse_args()
     cfg = load_config()
     drop_privileges(cfg.data_dir)
     {"init-sheet": cmd_init_sheet, "sheet-test": cmd_sheet_test, "yclients-check": cmd_yclients_check,
      "finance-refused": cmd_finance_refused, "import-check": cmd_import_check, "fixture-check": cmd_fixture_check,
-     "pii-scan": cmd_pii_scan, "stats": cmd_stats}[a.cmd](cfg, a)
+     "pii-scan": cmd_pii_scan, "competitors-probe": cmd_competitors_probe, "stats": cmd_stats}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

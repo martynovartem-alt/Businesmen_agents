@@ -16,6 +16,8 @@ Anyone holding these can act as the assistant. Keep them only in `.env` and `sec
 | Variable | What it is | Where to get it | If it leaks |
 |---|---|---|---|
 | `OPENROUTER_API_KEY` | Key for the model, through OpenRouter. Starts with `sk-or-`. Make one per client and set a credit limit on it | openrouter.ai/keys → Create key | Delete the key there and create a new one |
+| `YANDEX_MAPS_API_KEY` | Optional. Key of Yandex "API Поиска по организациям": the list of competitors around a branch. Free up to 500 requests a day | developer.tech.yandex.ru → Подключить API | Delete the key in the cabinet and create a new one |
+| `DGIS_API_KEY` | Optional. 2GIS Places API key: the rating in the competitor list | platform.2gis.ru → keys | Delete the key in the cabinet and create a new one |
 | `TELEGRAM_BOT_TOKEN` | The bot's password. Looks like `1234567890:AA…` | @BotFather → `/newbot` | @BotFather → `/revoke`, then put the new token in `.env` |
 | `YCLIENTS_PARTNER_TOKEN` | Developer token of the YCLIENTS account | YCLIENTS → Интеграции → Аккаунт разработчика → Настройки аккаунта → «Токен партнера» | Ask YCLIENTS support to reissue it |
 | `YCLIENTS_USER_TOKEN` | Token of the application's system user, with no finance rights | YCLIENTS → Мои приложения → Доступ к API → «User Token» | Disconnect the application from the branch and create a new one |
@@ -59,6 +61,7 @@ Leave these four as they are in `.env.EXAMPLE` unless you change the recogniser 
 A new client needs a new value for every line here. Nothing is shared between clients.
 
 - [ ] `OPENROUTER_API_KEY`, with a credit limit
+- [ ] Optional: `YANDEX_MAPS_API_KEY` and `DGIS_API_KEY` for the competitor list ([COMPETITORS.md](COMPETITORS.md))
 - [ ] `TELEGRAM_BOT_TOKEN`
 - [ ] `TELEGRAM_ALLOWED_USERS` and `TELEGRAM_HOME_CHANNEL`
 - [ ] `OPERATOR_ALERT_CHAT`

@@ -28,6 +28,21 @@ yclients:
   #   "Barber Example": "Пример"
   # import_dir: /data/local/yclients_import   # browser mode: where the collector's files arrive (this is the default)
 
+# Competitors around a branch ("покажи конкурентов в километре от ..."). Keys are in .env.
+competitors:
+  category: "барбершоп"
+  default_radius_m: 1000
+  branches:                # the name the owner uses -> full address with the city
+    # "Точка 1": "Город, улица, дом"
+  own_names: []            # how his own places are named on the map, so they are shown apart
+
+# Creative sessions ("давай придумаем ..."): the writing goes to a second, stronger model.
+creative:
+  model: anthropic/claude-opus-5.5   # any OpenRouter model ID
+  temperature: {options: 1.0, develop: 0.8, critique: 0.3}
+  max_tokens: 3000
+  daily_limit: 40                    # calls a day; one full session is three calls
+
 reports:
   return_window_months: 2      # Y6: return rate over two months
   other_window_months: 1       # other metrics over the last month

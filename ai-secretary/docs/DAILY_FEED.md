@@ -60,8 +60,26 @@ message reaches the assistant:
 vm$ cd ~/Businesmen_agents/ai-secretary && docker compose logs --since 15m secretary | tail -40
 ```
 
-If nothing shows up, Hermes is dropping messages from bots or from senders that are not in
-`TELEGRAM_ALLOWED_USERS`. Use way A until that is solved.
+Hermes has two gates of its own after Telegram's. Both are closed by default, and both are set in `.env`:
+
+```bash
+# let every member of this one group talk to the assistant, the franchise bot included
+# (the group ID is the negative number the franchise bot's cabinet shows after binding)
+TELEGRAM_GROUP_ALLOWED_CHATS=<group id>
+# admit messages written by other bots (values: mentions, all)
+TELEGRAM_ALLOW_BOTS=all
+```
+
+Then `docker compose up -d`. If you changed Group Privacy in @BotFather after the assistant joined
+the group, remove it from the group and add it again: Telegram remembers the old setting until then.
+
+Keep that group to the operator, the owner and the two bots. With `TELEGRAM_GROUP_ALLOWED_CHATS`,
+anyone in the group can give the assistant instructions.
+
+These two settings come from the current Hermes documentation and have not been tried on the pinned
+version (v2026.9.24). If the log shows nothing after a post by the franchise bot, the pinned version
+may not have `TELEGRAM_ALLOW_BOTS`; use way A until Hermes is upgraded. A bot cannot read messages
+posted before it was allowed in, so forward any results that are already in the group.
 
 ## Turn it on (VM)
 

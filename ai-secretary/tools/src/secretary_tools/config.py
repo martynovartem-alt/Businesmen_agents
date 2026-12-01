@@ -60,6 +60,26 @@ class YclientsSettings:
 
 
 @dataclass
+class CompetitorSettings:
+    """Finding places of the same kind around a branch (competitors/finder.py)."""
+    category: str = "барбершоп"
+    default_radius_m: int = 1000
+    max_radius_m: int = 5000
+    max_results: int = 15
+    branches: dict[str, str] = field(default_factory=dict)     # name the owner uses -> full address with the city
+    own_names: list[str] = field(default_factory=list)         # how the owner's own places are named on the map
+
+
+@dataclass
+class CreativeSettings:
+    """The second, stronger model used only for the writing in creative sessions."""
+    model: str = "anthropic/claude-opus-5.5"       # any OpenRouter model ID
+    temperature: dict[str, float] = field(default_factory=lambda: {"options": 1.0, "develop": 0.8, "critique": 0.3})
+    max_tokens: int = 3000
+    daily_limit: int = 40                           # calls a day; caps the spend
+
+
+@dataclass
 class ClientConfig:
     client_name: str = "client"
     timezone: str = "Europe/Moscow"
@@ -72,6 +92,8 @@ class ClientConfig:
     reports_sheet_id: str = ""
     yclients: YclientsSettings = field(default_factory=YclientsSettings)
     reports: ReportSettings = field(default_factory=ReportSettings)
+    creative: CreativeSettings = field(default_factory=CreativeSettings)
+    competitors: CompetitorSettings = field(default_factory=CompetitorSettings)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -115,6 +137,18 @@ def load_config(path: str | os.PathLike | None = None) -> ClientConfig:
         import_dir=(Path(os.path.expandvars(str(y["import_dir"]))).expanduser() if y.get("import_dir")
                     else cfg.data_dir.parent / "yclients_import"),
     )
+    co = raw.get("competitors", {}) or {}
+    cfg.competitors = CompetitorSettings(
+        category=str(co.get("category", "барбершоп")), default_radius_m=int(co.get("default_radius_m", 1000)),
+        max_radius_m=int(co.get("max_radius_m", 5000)), max_results=int(co.get("max_results", 15)),
+        branches={str(k): str(v) for k, v in (co.get("branches") or {}).items()},
+        own_names=[str(x) for x in (co.get("own_names") or [])])
+    cr = raw.get("creative", {}) or {}
+    cfg.creative = CreativeSettings(
+        model=str(cr.get("model", CreativeSettings.model)),
+        temperature={**CreativeSettings().temperature,
+                     **{k: float(v) for k, v in (cr.get("temperature") or {}).items() if k in ("options", "develop", "critique")}},
+        max_tokens=int(cr.get("max_tokens", 3000)), daily_limit=int(cr.get("daily_limit", 40)))
     r = raw.get("reports", {}) or {}
     cfg.reports = ReportSettings(**{k: v for k, v in r.items() if k in ReportSettings.__dataclass_fields__})
 
