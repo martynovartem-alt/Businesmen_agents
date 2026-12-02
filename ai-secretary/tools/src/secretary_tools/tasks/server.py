@@ -62,9 +62,17 @@ def _day(value: str | None):
     return d
 
 
+def is_transcript(message: str) -> bool:
+    """Hermes hands a voice note to the model as its transcript wrapped in double quotes, nothing else."""
+    t = (message or "").strip()
+    if t.startswith("[Replying to:"):
+        t = t.split("]\n", 1)[-1].strip()
+    return len(t) > 2 and t[0] == '"' and t[-1] == '"'
+
+
 class NewTask(BaseModel):
     text: str = Field(description="The task in the owner's words, cleaned of filler. Russian.")
-    due_date: str | None = Field(None, description="YYYY-MM-DD. Omit to file under today.")
+    due_date: str | None = Field(None, description="YYYY-MM-DD. Omit to file under today; for 'waiting' omit when no deadline was said.")
     due_time: str | None = Field(None, description="HH:MM if the task has a clock time (meeting, call).")
     person: str | None = Field(None, description="Person involved, or who owes the owner something.")
     status: Literal["open", "waiting"] = Field(
@@ -81,6 +89,8 @@ def add_tasks(tasks: list[NewTask], source: Literal["voice", "text"] = "text",
     `warnings` lists anything he should hear about, such as a date already in the past.
     """
     s = store()
+    if is_transcript(source_message):
+        source = "voice"                      # do not depend on the model noticing it was a voice note
     saved = s.add_tasks([t.model_dump() for t in tasks], source=source, source_message=source_message)
     today = s.cfg.today()
     warnings = [f"{t.id}: due date {t.due_date} is in the past — check the date with the owner"

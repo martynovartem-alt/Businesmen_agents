@@ -341,3 +341,26 @@ def test_idea_note_is_kept_locally_and_copied_to_the_sheet(cfg, wb):
     with_sheet.sync()
     notes = wb.tabs[IDEAS_TAB][1:]
     assert [r[1] for r in notes] == ["Идея", '=HYPERLINK("x")'] and with_sheet.stats()["ideas_not_in_sheet"] == 0
+
+
+def test_promise_without_deadline_gets_no_invented_date_and_stays_in_the_morning_plan(store, cfg):
+    store.add_tasks([{"text": "скидка", "status": "waiting", "person": "Поставщик"},
+                     {"text": "договор", "status": "waiting", "person": "Дима", "due_date": "2026-12-03"},
+                     {"text": "позвонить"}])
+    undated = [t for t in store.all_local() if t.text == "скидка"][0]
+    assert undated.due_date is None and [t for t in store.all_local() if t.text == "позвонить"][0].due_date is not None
+    assert [(i["text"], i["due_date"]) for i in store.day_plan()["owed_to_me"]] == [("скидка", None)]
+    assert store.day_summary()["owed_to_me_due"] == []          # no deadline: not chased in the evening
+    cfg.set(2026, 12, 4, 9, 0)
+    plan = store.day_plan()
+    assert [(i["text"], i["due_date"]) for i in plan["owed_to_me"]] == [("договор", "2026-12-03"), ("скидка", None)]
+    store.update_task(undated.id, status="done")
+    assert [i["text"] for i in store.day_plan()["owed_to_me"]] == ["договор"]
+
+
+def test_voice_note_is_recognised_by_its_quotes():
+    from secretary_tools.tasks.server import is_transcript
+    assert is_transcript('"заказать расходники и позвонить"')
+    assert is_transcript('[Replying to: "план на сегодня"]\n"первое сделал"')
+    assert not is_transcript("заказать расходники") and not is_transcript("") and not is_transcript('""')
+    assert not is_transcript('купить "Барбер" шампунь')

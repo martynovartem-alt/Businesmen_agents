@@ -25,6 +25,7 @@ You run as a scheduled job in a fresh session. Your final answer is delivered to
 
 Жду от других:
 5. Дима — договор (срок был вчера)
+6. Поставщик — скидка (без срока)
 
 Загрузка на 09:00: Точка 1 — 72%, Точка 2 — 64%
 ```
@@ -33,6 +34,7 @@ Rules:
 - **Use the tool's `n` as the list number for every item, unchanged.** When he answers "2 сделал", the chat looks the number up in the list the tool recorded; a renumbered list would point at the wrong task.
 - Omit empty sections. If there are no tasks at all: "На сегодня задач нет. Пиши или надиктуй, что запланировано."
 - Show the move count only when it is 2 or more.
+- In `owed_to_me`, an item with `due_date` null has no deadline: write "(без срока)" and never "срок был".
 - Load per location in one line, with the time from `as_of`; add per-master load only if he asked for it (check memory).
 - If `data_source` is "mock", start the load line with "Тестовые данные:".
 - Do not invent tasks, meetings or numbers. Use only tool output.

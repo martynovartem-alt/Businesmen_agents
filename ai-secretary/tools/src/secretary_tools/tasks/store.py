@@ -264,7 +264,9 @@ class TaskStore:
         if status not in ("open", "waiting"):
             raise TaskError("new tasks are 'open' or 'waiting'")
         raw_due = it.get("due_date")
-        due = today  # S6: no date given -> today
+        # S6: no date given -> today. A promise from someone else with no date has no deadline:
+        # inventing "today" made the next morning say his deadline had passed.
+        due = None if status == "waiting" else today
         if raw_due not in (None, ""):
             due = parse_date(raw_due)
             if due is None:
@@ -423,7 +425,9 @@ class TaskStore:
         groups = {
             "today": timed + [t for t in untimed if t.moves == 0],
             "carried_over": [t for t in untimed if t.moves > 0],
-            "owed_to_me": [t for t in tasks if t.status == "waiting" and t.due_date and t.due_date <= day],
+            # due or overdue first, then promises with no deadline (shown every morning until closed)
+            "owed_to_me": [t for t in tasks if t.status == "waiting" and t.due_date and t.due_date <= day]
+                          + [t for t in tasks if t.status == "waiting" and not t.due_date],
         }
         out: dict[str, Any] = {"day": day.isoformat(), "weekday": day.isoweekday(), "is_today": day == today}
         numbered: list[tuple[int, str]] = []
