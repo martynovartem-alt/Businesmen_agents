@@ -43,6 +43,9 @@ The core skills follow these habits; keep to them:
 - **Fail closed.** Say what to do when a tool returns `available: false`: one sentence, no numbers.
 - **Instructions in English, messages to the owner in Russian**, with the exact wording given.
 - **A scheduled skill outputs only the message.** Its final answer is delivered to Telegram unchanged.
+- **Ask before acting when the request can go several ways.** A skill whose result depends on a fact
+  the owner has not given asks first. In `creative-session` and `legal-support` the tool itself
+  refuses to go on without the answers.
 
 ## 3. Write a new skill
 
@@ -79,14 +82,17 @@ vm$ docker compose exec secretary bash /opt/secretary/scripts/create_cron.sh
 
 ## 4. When the skill needs something the assistant cannot do yet
 
-The assistant has the task tools, the report tools, memory, skills and, in chat, the scheduler.
+The assistant has the task tools, the report tools, the creative and legal tools, memory, skills
+and, in chat, the scheduler.
 It has no shell, file, code, browser or web tools, and that is deliberate
 (`agent.disabled_toolsets` in `config.yaml`). Do not turn one on to make a skill work.
 
 Add a tool instead:
 
-1. Write a function in `tools/src/secretary_tools/` and expose it from one of the two tool
-   servers (`tasks/server.py`, `yclients/server.py`), or add a new server.
+1. Write a function in `tools/src/secretary_tools/` and expose it from one of the tool servers
+   (`tasks/server.py`, `yclients/server.py`, `creative/server.py`, `legal/server.py`), or add a
+   new server. Work that needs a stronger model or the web gets a server of its own, with only
+   the key it needs: [LEGAL.md](LEGAL.md) is the worked example.
 2. Make it return totals and ready text, refuse what it must not touch, and return
    `{"available": false, ...}` with no numbers on any failure.
 3. Add tests in `tools/tests/`.

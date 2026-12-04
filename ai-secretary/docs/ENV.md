@@ -15,7 +15,7 @@ Anyone holding these can act as the assistant. Keep them only in `.env` and `sec
 
 | Variable | What it is | Where to get it | If it leaks |
 |---|---|---|---|
-| `OPENROUTER_API_KEY` | Key for the model, through OpenRouter. Starts with `sk-or-`. Make one per client and set a credit limit on it | openrouter.ai/keys → Create key | Delete the key there and create a new one |
+| `OPENROUTER_API_KEY` | Key for the models, through OpenRouter: the assistant's own model, and the stronger models of creative sessions and legal support. Starts with `sk-or-`. Make one per client and set a credit limit on it | openrouter.ai/keys → Create key | Delete the key there and create a new one |
 | `YANDEX_MAPS_API_KEY` | Optional. Key of Yandex "API Поиска по организациям": the list of competitors around a branch. Free up to 500 requests a day | developer.tech.yandex.ru → Подключить API | Delete the key in the cabinet and create a new one |
 | `DGIS_API_KEY` | Optional. 2GIS Places API key: the rating in the competitor list | platform.2gis.ru → keys | Delete the key in the cabinet and create a new one |
 | `TELEGRAM_BOT_TOKEN` | The bot's password. Looks like `1234567890:AA…` | @BotFather → `/newbot` | @BotFather → `/revoke`, then put the new token in `.env` |

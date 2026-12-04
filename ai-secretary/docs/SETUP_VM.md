@@ -374,6 +374,7 @@ vm$ docker compose exec secretary secretary-ops stats     # capture days, correc
 - **Writing a skill, changing one, or bringing one from another Hermes:** [SKILLS.md](SKILLS.md).
 - **Competitors around a branch** (parked: the skill sits in `skills-p1/` and is not installed) would need one or two free map keys. Keys, the test run and the lines for the live config: [COMPETITORS.md](COMPETITORS.md).
 - **Creative sessions** («давай придумаем ...») use a second, stronger model for the writing. Settings, cost, and the two lines to add to the live config on a running install: [CREATIVE.md](CREATIVE.md).
+- **Legal support** («можно ли…», «имеет ли право арендодатель…») answers a legal question from the text of the law, with every quote checked by code and the answer attacked by a second model. It adds a tool server, one line in each of the two toolsets of the live config, and a daily spending limit. Install, checks, cost and limits: [LEGAL.md](LEGAL.md).
 - **Daily results from the franchise's bot:** `YCLIENTS_MODE=feed` stores the bot's daily Telegram message and builds yesterday's line and the weekly summary from it: [DAILY_FEED.md](DAILY_FEED.md).
 - **No YCLIENTS API yet:** `YCLIENTS_MODE=browser` reads weekly and monthly totals from files written by an outside collector. Setup and file format: [YCLIENTS_BROWSER.md](YCLIENTS_BROWSER.md).
 - **Market research (idea brainstorm) is off.** The skill is in `skills-p1/`; read `skills-p1/README.md` before turning it on.

@@ -4,15 +4,24 @@
 #
 #   run 1   prints a long text shaped like a legal answer, longer than one Telegram message
 #   run 2   prints nothing
-#   run 3   prints a short text, and says whether the legal tool can be reached from a script
+#   run 3   prints a short text, and says what a script can reach
 #   run 4   fails on purpose, to show the warning Hermes posts when a script breaks
 #   later   prints nothing
 #
 # Installed into $HERMES_HOME/scripts/ by the container's init step. It is a test, not the delivery
-# itself: remove the scheduled job after the check.
-STATE="${TMPDIR:-/tmp}/legal_delivery_test.count"
+# itself: create the job with --repeat 6 and to the operator's own chat (docs/LEGAL.md).
+
+# The run counter. The first place that can be written is used: next to this script, Hermes' cache, /tmp.
+STATE=""
+for dir in "$(dirname "$0")" "${HERMES_HOME:-/opt/data}/cache" "${TMPDIR:-/tmp}" /tmp; do
+  if [ -d "$dir" ] && touch "$dir/.legal_delivery_test.count" 2>/dev/null; then STATE="$dir/.legal_delivery_test.count"; break; fi
+done
+if [ -z "$STATE" ]; then        # say so rather than stay silent; the job's --repeat keeps this to a few lines
+  echo "Проверка доставки: скрипт запущен ($(id -un)), но счётчик запусков записать некуда. Тест не идёт."
+  exit 0
+fi
 n=$(( $(cat "$STATE" 2>/dev/null || echo 0) + 1 ))
-echo "$n" > "$STATE" 2>/dev/null || exit 0      # no counter, no test: never repeat the long text every minute
+echo "$n" > "$STATE"
 
 case "$n" in
 1)
@@ -77,6 +86,7 @@ if out=$(secretary-ops legal-jobs --days 1 2>&1); then
 else
   echo "Юридический инструмент из скрипта: НЕ доступен. $(printf '%s' "$out" | tail -n 1 | cut -c1-200)"
 fi
+echo "Среда скрипта: пользователь $(id -un); настройки секретаря $([ -n "$SECRETARY_CONFIG" ] && echo видны || echo "не видны"); счётчик в $STATE."
 ;;
 4)
 echo "Проверка доставки, запуск 4: намеренная ошибка, чтобы увидеть предупреждение." >&2

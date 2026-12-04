@@ -194,17 +194,23 @@ The test script is `scripts/legal_delivery_test.sh`. On its first run it prints 
 like a legal answer, on the second nothing, on the third a short text, on the fourth it fails on
 purpose; after that it prints nothing.
 
+Send a test to your own chat, never to the owner's. `--deliver telegram` alone means the chat in
+`TELEGRAM_HOME_CHANNEL`, which is the owner's. Put your own numeric Telegram ID after the colon.
+`--repeat 6` ends the job by itself after six runs.
+
 ```bash
 # check that the test script was installed at container start
 vm$ docker compose exec secretary ls -l /opt/data/scripts/
-# create the test job: every minute, no model; the output goes to the chat that gets the morning plan
-vm$ docker compose exec secretary hermes cron create "1m" --name "Проверка доставки" --no-agent --script legal_delivery_test.sh --deliver telegram
-# after five minutes: list the jobs and read the id of «Проверка доставки»
-vm$ docker compose exec secretary hermes cron list
-# remove the test job (put its id in place of JOB_ID)
+# start the script's run counter from zero (needed when the test was run before)
+vm$ docker compose exec secretary rm -f /opt/data/scripts/.legal_delivery_test.count /opt/data/cache/.legal_delivery_test.count /tmp/.legal_delivery_test.count
+# create the test job: every minute, six runs, no model; the output goes to your own chat
+vm$ docker compose exec secretary hermes cron create "1m" --name "Проверка доставки" --no-agent --script legal_delivery_test.sh --deliver "telegram:YOUR_TELEGRAM_ID" --repeat 6
+# after seven minutes: the jobs with their last run, status and delivery error
+vm$ docker compose exec secretary hermes cron list --all
+# what the gateway logged about the job
+vm$ docker compose logs --since 15m | grep -iE "cron|deliver|script" | tail -40
+# remove the test job if it is still listed (put its id in place of JOB_ID)
 vm$ docker compose exec secretary hermes cron remove JOB_ID
-# only to repeat the test: start the script's run counter again
-vm$ docker compose exec secretary rm -f /tmp/legal_delivery_test.count
 ```
 
 What to look at in Telegram:

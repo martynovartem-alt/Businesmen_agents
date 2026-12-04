@@ -14,7 +14,7 @@ Built on Hermes Agent (pinned v2026.9.24) with a model reached through OpenRoute
 
 **Creative sessions:** [docs/CREATIVE.md](docs/CREATIVE.md): ideas and worked-out texts written by a second, stronger model.
 
-**Legal support (build step 1, legal answers):** [docs/LEGAL.md](docs/LEGAL.md): how an answer is made and checked, install, first checks, dry-run tests, limits.
+**Legal support (build step 1, legal answers):** [docs/LEGAL.md](docs/LEGAL.md): a legal question is answered by a stronger model from the text of the law, every quote and every counted number is checked by code, and a model from another vendor attacks the answer before the owner sees it. The doc covers how an answer is made, install, first checks, dry-run tests, the delivery check and what the checks do not cover.
 
 **Skills:** [docs/SKILLS.md](docs/SKILLS.md) explains how to write a skill, change one, or bring one over from another Hermes.
 
@@ -33,9 +33,10 @@ Owner (Telegram) ──► Hermes gateway ──► secretary agent (SOUL.md + s
 Hermes cron ──► fresh session per job ──► morning-plan / evening-summary / monthly-report
 ```
 
-- **Tools the agent has:** the task and report tools, memory, skills and, in chat only, the scheduler. No shell, file, code, browser or web tools (`agent.disabled_toolsets`). The tools are handed to the model directly, not through Hermes' tool-search bridge.
+- **Tools the agent has:** the task and report tools, the creative and legal tools, memory, skills and, in chat only, the scheduler. No shell, file, code, browser or web tools (`agent.disabled_toolsets`). The tools are handed to the model directly, not through Hermes' tool-search bridge.
 - **Tasks** live in the sheet behind the task tool, never in agent memory. A capture is written to local SQLite and a retry queue before any network call, so an outage, a hung request or a restart cannot lose it.
 - **Reports** are counted in code. Client names and phones are dropped at the adapter, and the client ID becomes a salted hash used only for counting. The model sees totals per location and master.
+- **Creative and legal work** runs in two further tool servers, each with a stronger model of its own and no access to tasks or reports. The legal server is the only part that reads the web, and only a fixed list of legal sites. The assistant never answers a legal question itself: it relays the tool's text.
 - **Fail closed:** a failure of any kind returns "unavailable" with no numbers. In live mode a booking record without a field the reports need fails the whole report and names the field.
 
 ## Repo layout
@@ -45,13 +46,13 @@ Hermes cron ──► fresh session per job ──► morning-plan / evening-sum
 | `SOUL.md` | Persona and rules (system prompt) |
 | `config.yaml` | Hermes settings: model, time zone, toolsets, MCP servers, STT |
 | `distribution.yaml` | Hermes profile manifest |
-| `skills/` | Installed: `secretary-capture`, `morning-plan`, `evening-summary`, `monthly-report`, `yclients-reports`, `daily-feed`, `daily-results`, `creative-session`, `first-run` |
+| `skills/` | Installed: `secretary-capture`, `morning-plan`, `evening-summary`, `monthly-report`, `yclients-reports`, `daily-feed`, `daily-results`, `creative-session`, `legal-support`, `first-run` |
 | `collector/` | `secretary_export.py`: the file writer an outside YCLIENTS collector uses in browser mode. Not installed in the image |
 | `skills-p1/` | Written but not installed: `idea-brainstorm` (needs web access; see its README) |
-| `tools/` | Python package: MCP servers `tasks` and `booking_reports`, glossary fix for STT, `secretary-ops` operator CLI, tests |
+| `tools/` | Python package: MCP servers `tasks`, `booking_reports`, `creative` and `legal`, glossary fix for STT, `secretary-ops` operator CLI, tests |
 | `config/` | Examples of the client settings and glossary |
 | `docker/`, `docker-compose.yml` | Image on top of the official Hermes image; start-up hook that installs the profile |
-| `scripts/` | `create_cron.sh` (schedules), `backup.sh`, `cost_line.sh` |
+| `scripts/` | `create_cron.sh` (schedules), `backup.sh`, `cost_line.sh`, `legal_delivery_test.sh` (a test, see docs/LEGAL.md) |
 
 ## Develop and test without Docker
 

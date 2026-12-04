@@ -167,7 +167,8 @@ Every variable, with where to get it and what to do if it leaks, is in [ENV.md](
 - **YCLIENTS only.** A client on another booking system gets the task features but no reports.
 - **Russian speech only.** The speech model is Russian.
 - **Idea brainstorming with market research is off.** See `skills-p1/README.md` before promising it.
-- **Cost is not yet measured.** The first client's month sets the real number.
+- **Legal support is a checked draft, not a lawyer.** Nobody with a licence reads the answers. It answers questions only: contracts, claims and documents as input are not built yet. Read "What the checks do not cover" in [LEGAL.md](LEGAL.md) before promising it.
+- **Cost is not yet measured.** The first client's month sets the real number. A legal answer is planned at about $1.50 and has a daily limit of its own in `client.yaml`.
 
 ---
 
