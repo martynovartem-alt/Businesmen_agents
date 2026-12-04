@@ -22,7 +22,10 @@ log = logging.getLogger(__name__)
 URL = "https://openrouter.ai/api/v1/chat/completions"
 MODELS_URL = "https://openrouter.ai/api/v1/models"
 STEPS = ("options", "develop", "critique")
-MAX_BRIEF, MAX_CHOSEN, MAX_MATERIAL = 4000, 6000, 12000
+MAX_BRIEF, MAX_CHOSEN, MAX_MATERIAL, MAX_ANSWERS = 4000, 6000, 12000, 2000
+ASK_FIRST = ("Do not write the ideas yet, and do not make up his answers. Ask him now, in one short message in "
+             "Russian, at most three questions: for whom it is and how many people, what is fixed (date, budget, "
+             "place), what tone. When he replies, call this step again with his words in `answers`.")
 VERBATIM = ("Send `text` exactly as it is: same lines, same order, nothing added before it. "
             "After it you may add one short line asking what he wants to do next.")
 
@@ -77,19 +80,25 @@ class Writer:
                 log.warning("creative: the model list could not be read (%s)", type(e).__name__)
         return self._temp_ok.get(model)
 
-    def draft(self, step: str, brief: str, chosen: str = "", material: str = "") -> dict:
+    def draft(self, step: str, brief: str, chosen: str = "", material: str = "", answers: str = "") -> dict:
         c = self.cfg.creative
         if step not in STEPS:
             return self._fail(f"step must be one of {', '.join(STEPS)}")
         brief, chosen, material = (brief or "").strip(), (chosen or "").strip(), (material or "").strip()
+        answers = (answers or "").strip()
         if not brief:
             return self._fail("the brief is empty")
-        if len(brief) > MAX_BRIEF or len(chosen) > MAX_CHOSEN or len(material) > MAX_MATERIAL:
+        if (len(brief) > MAX_BRIEF or len(chosen) > MAX_CHOSEN or len(material) > MAX_MATERIAL
+                or len(answers) > MAX_ANSWERS):
             return self._fail("the brief or the text passed in is too long")
         if step == "develop" and not chosen:
             return self._fail("'chosen' is empty: pass the idea he picked")
         if step == "critique" and not material:
             return self._fail("'material' is empty: pass the text to review")
+        if step == "options" and not answers:
+            # The assistant skipped its questions when only the skill told it to ask. Ideas written without
+            # knowing for whom and within what limits miss, so the tool itself holds the line.
+            return {"ok": False, "reason": "no question was asked before the ideas", "instruction": ASK_FIRST}
         key = env("OPENROUTER_API_KEY")
         if not key:
             return self._fail("the model key is not available to this tool")
@@ -99,6 +108,8 @@ class Writer:
             return self._fail("today's limit of creative requests is used up; it resets tomorrow")
 
         user = "ЗАДАЧА:\n" + brief
+        if answers:
+            user += "\n\nОТВЕТЫ ЗАКАЗЧИКА НА ВОПРОСЫ:\n" + answers
         if step == "develop":
             user += "\n\nВЫБРАННАЯ ИДЕЯ:\n" + chosen
         if step == "critique":

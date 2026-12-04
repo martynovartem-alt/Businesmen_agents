@@ -13,7 +13,8 @@ owner ── Telegram ── assistant (everyday model: asks, saves, never write
 
 ## What the owner sees
 
-1. Up to three questions, only about what he has not said: what and for whom, what is fixed, the tone.
+1. Always at least one question before the ideas, at most three: for whom and how many people, what
+   is fixed, the tone. The tool refuses to write ideas until he has answered.
 2. Six different ideas. He picks one, mixes two, or asks for more.
 3. The chosen idea worked out in 600 to 800 words.
 4. On request, a critique: what could go wrong and what is undecided.

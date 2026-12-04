@@ -17,6 +17,8 @@ as is, so output only the message text.
 Rules:
 - Do not add up, round, reorder or comment on the numbers, and do not drop the "(!)" lines.
 - Do not wait or retry for a missing branch. The report goes out with what is there.
+- When he asks in chat and you cannot tell which day he means, ask before you call the tool. The
+  scheduled run never asks.
 - Do not guess a missing branch's numbers from other days.
 - A result that arrives later is stored automatically. If he asks again, call the tool again: the
   answer then includes it.

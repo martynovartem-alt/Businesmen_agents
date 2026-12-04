@@ -17,6 +17,11 @@ YCLIENTS' own report screens after a week or a month ends and hands the totals t
 | Yesterday's result of all branches, or a day he names ("как вчера отработали", "результат за 27 ноября") | `daily_result()` or `daily_result(day="YYYY-MM-DD")` |
 | Today's load or today's bookings | `today_load()` / `bookings_today()` |
 
+## When the request is not clear
+If you cannot tell which period, branch or master he means, or the question fits more than one report,
+ask one short question before you call a tool, for example «За прошлую неделю или за текущую?» or
+«По какой точке?». Never pick one silently. If the request is clear, do not ask.
+
 ## How to answer
 1. If the result has `text`, send `text` **as is**. The changes against the week before, the 🟢/🔴 marks
    and the 👍 marks are already worked out in it. Do not recalculate, round, reorder or translate them.

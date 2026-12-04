@@ -47,6 +47,20 @@ platform_toolsets:
     timeout: 1200                   # seconds one tool call may run; a legal document can take ten minutes and more
 ```
 
+3. At the end of the file, at the left margin, add the lines that put the "still working" note
+   into Russian. Without them the owner sees a technical line in English every three minutes:
+
+```yaml
+display:
+  long_running_notifications: generic
+  status_phrases:
+    mode: replace
+    status:
+      - "Работаю, нужно ещё несколько минут"
+      - "Всё ещё работаю, результат пришлю сюда"
+      - "Продолжаю, скоро вернусь с ответом"
+```
+
 ```bash
 # start the container with the new image and the new config
 vm$ docker compose up -d

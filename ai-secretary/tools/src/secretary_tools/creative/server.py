@@ -27,18 +27,20 @@ def writer() -> Writer:
 
 @mcp.tool()
 def creative_draft(step: Literal["options", "develop", "critique"], brief: str,
-                   chosen: str = "", material: str = "") -> dict:
+                   chosen: str = "", material: str = "", answers: str = "") -> dict:
     """Write one step of a creative session with the stronger writing model.
 
     step="options": six different ideas for the brief.
     step="develop": the full worked-out text for the idea he picked; pass that idea (and his remarks) in `chosen`.
     step="critique": what could go wrong and what is undecided; pass the developed text in `material`.
 
-    `brief` is the owner's request in his own words plus his answers to your questions, every time.
+    `brief` is the owner's request in his own words, every time. `answers` is what he replied to your
+    questions (for whom, what is fixed, the tone), in his own words. step="options" is refused without
+    it, so ask him first.
     If `ok` is true, send `text` exactly as it is. If `ok` is false there is no text: follow `instruction`
     and do not write the ideas yourself in its place.
     """
-    return writer().draft(step, brief, chosen, material)
+    return writer().draft(step, brief, chosen, material, answers)
 
 
 def main() -> None:

@@ -11,4 +11,6 @@ description: Scheduled on the 1st of the month, or when the owner asks for the m
 4. In feed mode (`data_source: "franchise_bot_daily"`) the report is per branch, not per master; `text` is ready all the same, send it as is.
 5. If `incomplete` is not empty, the text already says which figures are missing. Do not fill them in.
 
+When he asks in chat and you cannot tell which month he means, ask «За какой месяц?» before you call the tool. The scheduled run never asks: it sends last month's report.
+
 Follow-up questions ("почему у мастера чек ниже?") — answer only from the report fields; say plainly when the data does not explain it. Never give staffing or salary advice.

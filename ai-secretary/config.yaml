@@ -97,6 +97,18 @@ stt:
   provider: local_command
   language: ru
 
+# --- what the owner sees while a long job runs ---------------------------------
+# By default Hermes shows a technical line in English every three minutes ("Working — 3 min — ...").
+# "generic" replaces it with one of the phrases below: plain Russian, no tool names.
+display:
+  long_running_notifications: generic
+  status_phrases:
+    mode: replace
+    status:
+      - "Работаю, нужно ещё несколько минут"
+      - "Всё ещё работаю, результат пришлю сюда"
+      - "Продолжаю, скоро вернусь с ответом"
+
 # --- skills ------------------------------------------------------------------
 # Core skills ship from git and are refreshed from the image on every start.
 # Review what the agent wrote itself weekly (docs/SETUP_VM.md, section 12).
