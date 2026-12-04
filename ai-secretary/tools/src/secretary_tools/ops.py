@@ -268,12 +268,15 @@ def cmd_legal_probe(cfg, a):
                         for u, w in zip(a.url, words)]
                 print(probe.format_sources(rows, summary=False))
             else:
+                print(f"opening {len(probe.TARGETS)} pages at once; this takes up to a minute ...", flush=True)
                 print(probe.format_sources(probe.check_sources()))
         elif a.what == "search":
+            print("asking the writer model; this can take a minute or two ...", flush=True)
             print(probe.format_search(probe.check_search(cfg, a.engine)))
         else:
             if not a.file:
                 sys.exit("give --file <path of a photo or a PDF inside the container>")
+            print("sending the page to the writer model; this can take a minute or two ...", flush=True)
             r = probe.check_page(cfg, Path(a.file), a.expect)
             if not r["ok"]:
                 sys.exit(f"NOT READ: HTTP {r['status']}: {r.get('error', 'the model returned no text')}")
@@ -284,6 +287,8 @@ def cmd_legal_probe(cfg, a):
             print("\n== what the model read ==\n" + r["text"])
     except probe.ProbeError as e:
         sys.exit(str(e))
+    except KeyboardInterrupt:
+        sys.exit("\nstopped with Ctrl+C before the check finished; nothing was changed")
 
 
 def cmd_stats(cfg, a):

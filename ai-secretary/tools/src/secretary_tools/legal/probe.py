@@ -74,7 +74,8 @@ def _client(http=None):
     if http is not None:
         return http
     import httpx
-    return httpx.Client(timeout=40, follow_redirects=True)
+    # a site that drops the connection must not hold the check for long: 8 seconds to connect, 25 to read
+    return httpx.Client(timeout=httpx.Timeout(25, connect=8), follow_redirects=True)
 
 
 def decode(body: bytes, header_charset: str | None = None, expect: str = "") -> str:
@@ -135,8 +136,13 @@ def check_source(target: Target, http=None) -> dict:
 
 
 def check_sources(http=None, extra: list[Target] | None = None) -> list[dict]:
+    """All pages at once, answers in the order of the list. A site that never answers then costs
+    its own timeout and not the sum of everyone's."""
+    from concurrent.futures import ThreadPoolExecutor
     http = _client(http)
-    return [check_source(t, http) for t in [*TARGETS, *(extra or [])]]
+    targets = [*TARGETS, *(extra or [])]
+    with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+        return list(pool.map(lambda t: check_source(t, http), targets))
 
 
 def format_sources(rows: list[dict], summary: bool = True) -> str:

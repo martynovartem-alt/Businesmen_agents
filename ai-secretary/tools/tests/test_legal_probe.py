@@ -77,6 +77,14 @@ def test_a_site_that_does_not_answer_and_a_site_checked_only_for_an_answer():
     assert tls["verdict"] == "no answer (its certificate is not trusted by this machine)"
 
 
+def test_all_pages_are_opened_at_once_and_reported_in_the_order_of_the_list():
+    extra = Target("?", "extra.ru", "https://extra.ru/x", "Статья 617")
+    rows = probe.check_sources(web({"https://extra.ru/x": (200, PAGE.encode("utf-8"), {})}), [extra])
+    assert [r["site"] for r in rows] == [t.site for t in probe.TARGETS] + ["extra.ru"]
+    assert rows[-1]["verdict"] == "text readable"
+    assert all(r["verdict"] == "no answer (ConnectError)" for r in rows[:-1])   # the stand-in web has no such pages
+
+
 def test_the_summary_says_stop_when_no_reference_system_is_readable():
     rows = [{"tier": "A", "site": "vsrf.ru", "status": 200, "chars": 9, "seconds": 0.1, "edition": None,
              "verdict": "text readable"},
