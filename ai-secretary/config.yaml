@@ -31,7 +31,7 @@ agent:
 # turning research on.
 platform_toolsets:
   telegram: [mcp-tasks, mcp-booking_reports, mcp-creative, mcp-legal, memory, skills, cronjob]
-  cron: [mcp-tasks, mcp-booking_reports, memory, skills]
+  cron: [mcp-tasks, mcp-booking_reports, mcp-legal, memory, skills]   # mcp-legal: a scheduled check delivers a legal answer that took long
 
 delegation:
   # Kept strict for the day research is enabled: a subagent given toolsets=["web"]
@@ -79,7 +79,7 @@ mcp_servers:
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY}"
     timeout: 240
 
-  # Legal support (docs/LEGAL.md). Step 0: three operator check tools and nothing else yet.
+  # Legal support (docs/LEGAL.md): legal answers checked against sources and by a second model.
   # This server holds only the model key and the settings; it cannot read tasks or reports.
   legal:
     command: /usr/local/bin/secretary-legal-mcp

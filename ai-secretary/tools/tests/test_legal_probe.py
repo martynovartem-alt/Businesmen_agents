@@ -1,12 +1,11 @@
 """Step 0 of legal support: the checks, run against a stand-in web and a stand-in model service."""
-import asyncio
 import json
 import zipfile
 
 import httpx
 import pytest
 
-from secretary_tools.legal import probe, server
+from secretary_tools.legal import probe
 from secretary_tools.legal.probe import ProbeError, Target
 
 PAGE = "<html><head><title>ГК</title><script>var x='Статья 1';</script></head><body><h1>Статья 617</h1>" \
@@ -183,22 +182,3 @@ def test_an_incoming_file_is_described_only_inside_the_allowed_folders(lcfg, tmp
     outside.write_text("TOKEN=1")
     assert probe.describe_incoming(str(outside), [tmp_path / "cache"])["ok"] is False
     assert probe.describe_incoming(str(cache / "none.pdf"), [tmp_path / "cache"])["reason"] == "no file at this path"
-
-
-def test_the_wait_tool_is_bounded_and_does_not_block_the_server(monkeypatch):
-    assert [server.clamp_wait(x) for x in (-5, 0, 420, 99999, "abc")] == [1, 1, 420, 1500, 60]
-    slept = []
-
-    async def fake_sleep(n):
-        slept.append(n)
-    monkeypatch.setattr(server.asyncio, "sleep", fake_sleep)
-    r = asyncio.run(server.legal_probe_wait(99999))
-    assert slept == [1500] and r["ok"] and r["waited_seconds"] == 1500
-
-
-def test_the_file_tool_returns_the_attach_line_for_the_chat(lcfg, monkeypatch):
-    monkeypatch.setattr(server, "load_config", lambda: lcfg)
-    r = server.legal_probe_file("media")
-    assert r["attach"] == "MEDIA:" + r["path"] and r["path"].endswith("/legal/probe/proverka.docx")
-    assert "`attach`" in r["instruction"]
-    assert "`path`" in server.legal_probe_file("path")["instruction"]

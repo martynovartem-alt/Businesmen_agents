@@ -81,8 +81,13 @@ class CreativeSettings:
 
 @dataclass
 class LegalSettings:
-    """Legal support (legal/). Step 0 uses the writer model and the site list."""
+    """Legal support (legal/)."""
     writer_model: str = "anthropic/claude-fable-5.2"       # researches and writes; any OpenRouter model ID
+    examiner_model: str = "openai/gpt-6.2-sol"             # attacks the draft; from another vendor on purpose
+    lawyer_threshold_rub: int = 300_000                    # from this amount the answer says to show it to a lawyer
+    keep_days: int = 30                                    # how long a question and its answer stay in legal.db
+    prompt_caching: bool = True                            # the repeated start of a prompt is re-read at a tenth of the price
+    daily_limit_usd: float = 15.0                          # no model call once today's legal spend reaches it; 0 = no limit
     extra_sites: list[str] = field(default_factory=list)   # allowed on top of the built-in list (legal/probe.py)
 
 
@@ -159,6 +164,11 @@ def load_config(path: str | os.PathLike | None = None) -> ClientConfig:
         max_tokens=int(cr.get("max_tokens", 3000)), daily_limit=int(cr.get("daily_limit", 40)))
     lg = raw.get("legal", {}) or {}
     cfg.legal = LegalSettings(writer_model=str(lg.get("writer_model", LegalSettings.writer_model)),
+                              examiner_model=str(lg.get("examiner_model", LegalSettings.examiner_model)),
+                              lawyer_threshold_rub=int(lg.get("lawyer_threshold_rub", 300_000)),
+                              keep_days=int(lg.get("keep_days", 30)),
+                              prompt_caching=bool(lg.get("prompt_caching", True)),
+                              daily_limit_usd=float(lg.get("daily_limit_usd", 15.0)),
                               extra_sites=[str(x) for x in (lg.get("extra_sites") or [])])
     r = raw.get("reports", {}) or {}
     cfg.reports = ReportSettings(**{k: v for k, v in r.items() if k in ReportSettings.__dataclass_fields__})

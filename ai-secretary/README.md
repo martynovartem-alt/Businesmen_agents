@@ -14,7 +14,7 @@ Built on Hermes Agent (pinned v2026.9.24) with a model reached through OpenRoute
 
 **Creative sessions:** [docs/CREATIVE.md](docs/CREATIVE.md): ideas and worked-out texts written by a second, stronger model.
 
-**Legal support (step 0, the skill is not built yet):** [docs/LEGAL.md](docs/LEGAL.md): the checks that are run on the VM before the build.
+**Legal support (build step 1, legal answers):** [docs/LEGAL.md](docs/LEGAL.md): how an answer is made and checked, install, first checks, dry-run tests, limits.
 
 **Skills:** [docs/SKILLS.md](docs/SKILLS.md) explains how to write a skill, change one, or bring one over from another Hermes.
 

@@ -9,6 +9,9 @@
   secretary-ops pii-scan <dir>         acceptance 6: search run traces for phone numbers / names
   secretary-ops competitors-probe      test tour: what each map service really returns for one address
   secretary-ops legal-probe <check>    legal step 0: sources | search | page (docs/LEGAL.md)
+  secretary-ops legal-spend            legal support: calls, tokens, cached share and cost
+  secretary-ops legal-jobs             legal support: one line per job, numbers only
+  secretary-ops legal-replay           legal dry run: prepared drafts through the checks and the examiner
   secretary-ops stats                  task-store success measures
 
 Run as root (`docker compose exec` does), these commands first switch to the user
@@ -291,6 +294,75 @@ def cmd_legal_probe(cfg, a):
         sys.exit("\nstopped with Ctrl+C before the check finished; nothing was changed")
 
 
+def cmd_legal_spend(cfg, a):
+    """What legal support cost: totals as the model service reported them. No text is stored."""
+    from .legal.llm import Models
+    print(json.dumps(Models(cfg).spend(a.days), ensure_ascii=False, indent=1))
+
+
+def cmd_legal_jobs(cfg, a):
+    """One line per legal job: time, calls, cost and what the checks found. Never the question or the answer."""
+    from .legal.jobs import Jobs
+    rows = Jobs(cfg).recent(a.days)
+    if not rows:
+        print(f"no legal jobs in the last {a.days} days")
+        return
+    print(f"{'job':7} {'created':16} {'status':8} {'asked':>5} {'sec':>5} {'calls':>5} {'cost $':>7} {'cached':>6} "
+          f"{'pages':>5} {'objections':>10} {'failed src':>10}  note")
+    for r in rows:
+        u = r["usage"]
+        cached = f"{100 * u.get('cached_tokens', 0) / u['prompt_tokens']:.0f}%" if u.get("prompt_tokens") else "-"
+        objections = f"{u['serious_objections']} of {u['objections']}" if "objections" in u else "-"
+        note = r["error"] if r["status"] == "failed" else ("" if r["delivered"] or r["status"] != "done" else "not picked up yet")
+        print(f"{r['id']:7} {r['created_at'][:16]:16} {r['status']:8} {r['rounds']:>5} {u.get('seconds', '-'):>5} "
+              f"{u.get('calls', '-'):>5} {u.get('cost_usd', '-'):>7} {cached:>6} {u.get('pages_opened', '-'):>5} "
+              f"{objections:>10} {u.get('failed_sources', '-'):>10}  {note}")
+    print("\nasked = rounds of clarifying questions · objections = serious of all · cached = share of prompt tokens")
+
+
+def cmd_legal_replay(cfg, a):
+    """Dry run: prepared drafts go through the code checks and the examiner. The writer model is not called."""
+    from .legal.llm import LLMError
+    from .legal.pipeline import Pipeline
+    try:
+        drafts = json.loads(Path(a.file).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        sys.exit(f"cannot read the drafts file: {e}")
+    drafts = [d for d in (drafts if isinstance(drafts, list) else [drafts]) if isinstance(d, dict)]
+    if a.only:
+        drafts = [d for d in drafts if str(d.get("id")) in a.only]
+    if not drafts:
+        sys.exit("no drafts to check")
+    pipeline, total = Pipeline(cfg), 0.0
+    try:
+        for d in drafts:
+            name = str(d.get("id") or "?")
+            print(f"\n== {name} ==", flush=True)
+            try:
+                r = pipeline.replay(d, job=f"replay-{name}", examine=not a.no_examiner)
+            except LLMError as e:
+                print(f"   NOT CHECKED: {e}")
+                continue
+            total += r["usage"]["cost_usd"]
+            print(f"   sources: {len(d.get('sources') or [])} · failed the code check: {len(r['failed'])} "
+                  f"· pages not opened: {len(r['unopened'])}")
+            for u in r["unopened"]:
+                print(f"   NOT OPENED [{u['n']}] {u['url']}: {u['error']}")
+            for f in r["failed"]:
+                print(f"   FAILED   {f['problem']}")
+            if a.no_examiner:
+                print("   examiner: skipped")
+            else:
+                print(f"   examiner: {len(r['objections'])} objection(s) · cost ${r['usage']['cost_usd']}")
+                for o in r["objections"]:
+                    print(f"   {o['severity'].upper():8} {o['point']}")
+            if a.show_text:
+                print("\n" + r["text"])
+    except KeyboardInterrupt:
+        sys.exit("\nstopped with Ctrl+C; the drafts checked so far are printed above")
+    print(f"\ndrafts: {len(drafts)} · examiner cost in total: ${total:.2f}")
+
+
 def cmd_stats(cfg, a):
     from .tasks.store import TaskStore
     wb = open_workbook(cfg.sheet_id, cfg.google_key_path) if cfg.sheet_id else None
@@ -311,6 +383,11 @@ def main() -> None:
     p = sub.add_parser("legal-probe"); p.add_argument("what", choices=["sources", "search", "page"])
     p.add_argument("--url", action="append"); p.add_argument("--expect", action="append")
     p.add_argument("--engine", default="auto"); p.add_argument("--file")
+    p = sub.add_parser("legal-spend"); p.add_argument("--days", type=int, default=30)
+    p = sub.add_parser("legal-jobs"); p.add_argument("--days", type=int, default=30)
+    p = sub.add_parser("legal-replay"); p.add_argument("--file", required=True)
+    p.add_argument("--only", action="append"); p.add_argument("--no-examiner", action="store_true")
+    p.add_argument("--show-text", action="store_true")
     p = sub.add_parser("stats"); p.add_argument("--days", type=int, default=30)
     a = ap.parse_args()
     cfg = load_config()
@@ -318,6 +395,7 @@ def main() -> None:
     {"init-sheet": cmd_init_sheet, "sheet-test": cmd_sheet_test, "yclients-check": cmd_yclients_check,
      "finance-refused": cmd_finance_refused, "import-check": cmd_import_check, "fixture-check": cmd_fixture_check,
      "pii-scan": cmd_pii_scan, "competitors-probe": cmd_competitors_probe, "legal-probe": cmd_legal_probe,
+     "legal-spend": cmd_legal_spend, "legal-jobs": cmd_legal_jobs, "legal-replay": cmd_legal_replay,
      "stats": cmd_stats}[a.cmd](cfg, a)
 
 

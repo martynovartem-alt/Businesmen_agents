@@ -43,9 +43,14 @@ creative:
   max_tokens: 3000
   daily_limit: 40                    # calls a day; one full session is three calls
 
-# Legal support (docs/LEGAL.md). Step 0: only the checks on the VM use these.
+# Legal support (docs/LEGAL.md).
 legal:
   writer_model: anthropic/claude-fable-5.2   # the model that researches and writes
+  examiner_model: openai/gpt-6.2-sol         # the model that attacks the draft; keep it from another vendor
+  lawyer_threshold_rub: 300000               # from this amount the answer says to show it to a lawyer
+  keep_days: 30                              # how long a question and its answer stay on the VM
+  prompt_caching: true                       # re-read the repeated start of a prompt at a tenth of the price
+  daily_limit_usd: 15                        # no model call once today's legal spend reaches it; 0 = no limit
   extra_sites: []                            # sites allowed on top of the built-in list
 
 reports:

@@ -48,7 +48,7 @@ def test_hook_installs_the_profile_and_leaves_hermes_env_alone(box):
     assert (home / ".env").read_text() == "API_SERVER_KEY=generated-by-hermes-0123456789\n"
     assert (home / "SOUL.md").read_text() == (REPO / "SOUL.md").read_text()
     installed = sorted(p.name for p in (home / "skills").iterdir())
-    assert installed == ["creative-session", "daily-feed", "daily-results", "evening-summary", "first-run", "monthly-report", "morning-plan",
+    assert installed == ["creative-session", "daily-feed", "daily-results", "evening-summary", "first-run", "legal-support", "monthly-report", "morning-plan",
                          "secretary-capture", "yclients-reports"]
     assert (home / "scripts" / "cost_line.sh").exists()
     assert (local / "client.yaml").exists() and (local / "glossary.yaml").exists() and (local / "data").is_dir()

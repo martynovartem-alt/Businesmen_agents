@@ -1,83 +1,152 @@
-"""MCP server `legal`. Step 0: three operator check tools and nothing else yet.
+"""MCP server `legal`: legal answers for the owner.
 
-The legal tools themselves (intake, run, revise) are added in the next build steps. This server
-runs in its own process and holds only the model key and the settings: it cannot read tasks or
-reports. The three tools below answer questions that only a live run through Telegram can answer:
+It runs in its own process and holds only the model key and the settings: it cannot read tasks
+or reports. The assistant never answers law itself. It calls these tools and relays their text.
 
-  legal_probe_wait      how long may one tool call run before Hermes or Telegram gives up
-  legal_probe_file      does a Word file made here reach the chat
-  legal_probe_incoming  can this process read a file the owner sent to the bot
+  legal_intake   takes the question; returns clarifying questions, a refusal, or a job number
+  legal_run      starts the job and waits for it for up to five and a half minutes
+  legal_result   picks up a job that was still running, or one whose wait was interrupted
 
-They are for the operator. The assistant calls one only when asked for it by name.
+A job runs in the background (jobs.py), so an interrupted or timed-out call loses nothing.
+An answer that is not ready in time is delivered by a one-off scheduled check, which the
+assistant creates with the text this server gives it. That check stays silent when the owner
+already has the answer.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-from pathlib import Path
-from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
 
-from ..config import env, load_config
-from .probe import describe_incoming, legal_dir, write_probe_docx
+from ..config import load_config
+from .jobs import Jobs
+from .llm import LLMError
+from .pipeline import Pipeline, questions_text
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s legal %(message)s")
-log = logging.getLogger(__name__)
 mcp = FastMCP("legal")
-MAX_WAIT = 1500     # seconds; above the longest job the design expects (15 minutes)
+WAIT_SECONDS = 330          # under Hermes' own limit of 420 seconds for one tool call
+PICKUP_SECONDS = 20         # legal_result inside a chat turn: he is waiting for a reply to something else
+CHECK_IN = "in 4m"          # Hermes' form for "once, four minutes from now"
+SILENT = 'Reply with exactly "[SILENT]" and nothing else: he already has this.'
+NOTICE = "Принял. Готовлю ответ с проверкой по источникам, это займёт 3–6 минут. Напишу, когда будет готово."
+STILL = "Ещё готовлю ответ. Пришлю, как только будет готово."
+VERBATIM = ("Send `text` exactly as it is: the same lines and order, nothing added, nothing removed, no summary "
+            "of your own. It is a checked legal text; your own wording would not be checked.")
+NO_OWN_ANSWER = "Do not answer the legal question yourself."
+_state: dict = {}
 
 
-def clamp_wait(seconds) -> int:
-    try:
-        n = int(seconds)
-    except (TypeError, ValueError):
-        n = 60
-    return max(1, min(n, MAX_WAIT))
+def state() -> tuple[Jobs, Pipeline]:
+    if not _state:
+        cfg = load_config()
+        _state["cfg"], _state["jobs"], _state["pipeline"] = cfg, Jobs(cfg), Pipeline(cfg)
+    return _state["jobs"], _state["pipeline"]
 
 
-def readable_roots(cfg) -> list[Path]:
-    """Where a file the owner sent may sit: Hermes' cache (new and old folder names), and the legal folder."""
-    home = Path(env("HERMES_HOME", "/opt/data"))
-    return [home / "cache", home / "document_cache", home / "image_cache", legal_dir(cfg)]
+def _fail(reason: str) -> dict:
+    return {"ok": False, "reason": reason,
+            "instruction": "Tell him in one sentence in Russian that the legal answer could not be prepared right "
+                           "now and why, in plain words. " + NO_OWN_ANSWER}
 
 
-@mcp.tool()
-async def legal_probe_wait(seconds: int = 60) -> dict:
-    """Operator check, not for the owner's requests. Waits `seconds` (1 to 1500) and returns.
-
-    Call it only when asked for this tool by name. Report `text` to the operator exactly as it is.
-    """
-    n = clamp_wait(seconds)
-    log.info("probe wait: %s seconds", n)
-    await asyncio.sleep(n)       # asleep, not blocked: the server still answers Hermes' pings
-    return {"ok": True, "waited_seconds": n, "text": f"Инструмент ждал {n} секунд и вернул ответ."}
-
-
-@mcp.tool()
-def legal_probe_file(style: Literal["media", "path"] = "media") -> dict:
-    """Operator check, not for the owner's requests. Makes a one-line Word file and says how to send it.
-
-    Call it only when asked for this tool by name, then follow `instruction` exactly.
-    """
-    path = write_probe_docx(load_config())
-    if style == "path":
-        how = ("Reply with one short sentence in Russian and put the value of `path` in it as plain text, "
-               "not in code formatting.")
+def intake(request: str = "", brief: str = "", answers: str = "") -> dict:
+    jobs, pipeline = state()
+    if brief:
+        job = jobs.get(brief)
+        if job is None:
+            return _fail(f"there is no legal job {brief!r}")
+        if job["status"] != "asking":
+            return _fail(f"job {job['id']} is past its questions (status {job['status']}): call legal_run or legal_result")
+        job_id, request, rounds = job["id"], job["request"], job["rounds"] + 1
+        answers = (job["answers"] + "\n" + (answers or "")).strip()
     else:
-        how = ("Reply with one short sentence in Russian. Then put the value of `attach` on a line of its own, "
-               "exactly as it is, as the last line of your reply.")
-    return {"ok": True, "path": str(path), "attach": f"MEDIA:{path}", "instruction": how}
+        if not (request or "").strip():
+            return _fail("the request is empty")
+        job_id, rounds = jobs.new(request.strip()), 0
+    try:
+        r = pipeline.intake(request, answers, force=rounds >= 2, job=job_id)
+    except LLMError as e:
+        jobs.save(job_id, status="failed", error=str(e))
+        return _fail(str(e))
+    if r["refuse"]:
+        jobs.save(job_id, status="refused", text=r["message"])
+        return {"ok": True, "refused": True, "text": r["message"], "instruction": VERBATIM}
+    if not r["ready"]:
+        jobs.save(job_id, status="asking", answers=answers, rounds=rounds)
+        return {"ok": True, "ready": False, "brief": job_id, "text": questions_text(r["questions"]),
+                "instruction": f"Send `text` exactly as it is and wait for his reply. Then call legal_intake again "
+                               f"with brief=\"{job_id}\" and his reply, in his own words, in `answers`. " + NO_OWN_ANSWER}
+    jobs.save(job_id, status="ready", answers=answers, rounds=rounds, brief=r["brief"])
+    return {"ok": True, "ready": True, "brief": job_id, "notice": NOTICE,
+            "instruction": f"Send `notice` exactly as it is, as a message of its own, before anything else. "
+                           f"Then call legal_run(brief=\"{job_id}\") at once."}
+
+
+def result(brief: str, wait: float = WAIT_SECONDS, scheduled: bool = False) -> dict:
+    """The job's answer, waiting for it up to `wait` seconds. `scheduled`: the call comes from the one-off check."""
+    jobs, pipeline = state()
+    job = jobs.get(brief)
+    if job is None:
+        return _fail(f"there is no legal job {brief!r}")
+    if job["status"] == "asking":
+        return _fail(f"job {job['id']} still waits for his answers: call legal_intake with brief and answers")
+    if job["status"] == "refused":
+        return {"ok": True, "refused": True, "text": job["text"], "instruction": VERBATIM}
+    jobs.start(job["id"], pipeline.run)             # does nothing unless the job is ready and not yet started
+    job = jobs.wait(job["id"], wait)
+    if job["status"] in ("done", "failed"):
+        if scheduled and job["delivered"]:          # he asked «готово?» before the check fired
+            return {"ok": True, "done": True, "already_delivered": True, "instruction": SILENT}
+        jobs.save(job["id"], delivered=1)
+        if job["status"] == "failed":
+            return _fail(job["error"] or "the job failed")
+        return {"ok": True, "done": True, "brief": job["id"], "text": job["text"], "instruction": VERBATIM}
+    if scheduled:                                   # a scheduled run cannot schedule another one: it waits again
+        return {"ok": True, "done": False, "brief": job["id"],
+                "instruction": "Call legal_result again with the same arguments, up to two more times. If it is "
+                               "still not done after that, reply with exactly: «Ответ всё ещё готовится. Напиши "
+                               "«готово?», и я проверю.» " + NO_OWN_ANSWER}
+    prompt = (f'Вызови инструмент legal_result с brief="{job["id"]}" и scheduled=true и сделай, как сказано в поле '
+              f'instruction его ответа. Готовый ответ — это поле text целиком, слово в слово, без вступления и '
+              f'без пояснений.')
+    return {"ok": True, "done": False, "brief": job["id"], "text": STILL, "check_in": CHECK_IN, "check_prompt": prompt,
+            "instruction": "Send `text` exactly as it is. Then create a one-off job with the scheduling tool "
+                           "(cronjob_manage): action=\"create\", schedule = the value of `check_in`, prompt = the "
+                           "value of `check_prompt`, word for word. It will bring him the answer. " + NO_OWN_ANSWER}
 
 
 @mcp.tool()
-def legal_probe_incoming(path: str) -> dict:
-    """Operator check, not for the owner's requests. Says whether this tool can read a file the owner sent.
+async def legal_intake(request: str = "", brief: str = "", answers: str = "") -> dict:
+    """Take a legal question from the owner. Call it first, for every legal question.
 
-    Pass the path from the note Hermes put into the message («It is saved at: ...»). The answer holds the
-    kind of file and its size, never its content. Report the answer to the operator as it is.
+    First call: `request` is his question in his own words, whole. If the result has `ready: false`, send its
+    `text` (the clarifying questions) and, when he replies, call again with `brief` from the result and his
+    reply in `answers`. If it has `ready: true`, follow `instruction`: send `notice`, then call legal_run.
+    If it has `refused: true`, send `text` and stop. Never answer a legal question from your own knowledge.
     """
-    return describe_incoming(path, readable_roots(load_config()))
+    return await asyncio.to_thread(intake, request, brief, answers)
+
+
+@mcp.tool()
+async def legal_run(brief: str) -> dict:
+    """Prepare the legal answer for a job that legal_intake marked ready. Takes several minutes.
+
+    `done: true`: send `text` exactly as it is. `done: false`: it is still being prepared; follow `instruction`.
+    `ok: false`: follow `instruction`. The job goes on in the background even if this call is cut short.
+    """
+    return await asyncio.to_thread(result, brief)
+
+
+@mcp.tool()
+async def legal_result(brief: str, scheduled: bool = False) -> dict:
+    """Pick up a legal job that was still running, or whose wait was interrupted. Same answers as legal_run.
+
+    In a chat it answers within seconds: the text if it is ready, or how to have it delivered later.
+    `scheduled=true` is only for the one-off scheduled check, which may wait several minutes.
+    """
+    return await asyncio.to_thread(result, brief, WAIT_SECONDS if scheduled else PICKUP_SECONDS, scheduled)
 
 
 def main() -> None:
