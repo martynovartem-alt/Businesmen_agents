@@ -7,11 +7,11 @@ import pytest
 
 from secretary_tools.legal import server
 from secretary_tools.legal.calc import CalcError, calc
-from secretary_tools.legal.checks import check_citations, render
+from secretary_tools.legal.checks import check_citations, check_numbers, cut_failed, render
 from secretary_tools.legal.jobs import Jobs
 from secretary_tools.legal.llm import LLMError, Models
 from secretary_tools.legal.mask import Masker
-from secretary_tools.legal.pipeline import Pipeline, questions_text
+from secretary_tools.legal.pipeline import Pipeline, facts, questions_text, rubles
 from secretary_tools.legal.sources import SourceError, Sources, extract, for_model
 
 U617 = "https://www.consultant.ru/document/cons_doc_LAW_9027/abc617/"
@@ -158,19 +158,64 @@ def test_a_quote_must_be_in_the_stored_page_word_for_word():
     assert "источника с таким номером нет" in check_citations("Текст [1] и [2].", ok, pages)[0]["problem"]
     dead = {"u": extract("https://www.consultant.ru/r", REPEALED + "x" * 300, "t")}
     assert "утратил силу" in check_citations("По правилам [1].", [{"n": 1, "url": "u", "norm": "ППР", "quote": "x" * 40}], dead)[0]["problem"]
+    # an act cited only to say it lost force needs no quote: the mark on its page is the proof
+    gone = [{"n": 1, "url": "u", "norm": "Постановление № 390", "quote": "", "repealed": True}]
+    assert check_citations("Оно утратило силу [1].", gone, dead) == []
+    assert "[1] Постановление № 390 — утратил силу (отметка на странице)\nu" in render(
+        {"answer": "Оно утратило силу [1].", "sources": gone}, dead, [], [], [])
+    alive = [{"n": 1, "url": U617, "norm": "ст. 617", "quote": "", "repealed": True}]
+    assert "такой отметки нет" in check_citations("Статья отменена [1].", alive, pages)[0]["problem"]
 
 
-def test_the_message_is_built_by_code_and_a_failed_source_never_shows_as_a_source():
-    pages = {U617: extract(U617, CONSULTANT, "t")}
-    sub = {**GOOD, "answer": "Аренда сохраняется [1]. Залог не возвращается [2].",
-           "sources": GOOD["sources"] + [{"n": 2, "url": U617, "norm": "ст. 999", "quote": "выдуманная цитата, которой нет"}]}
-    text = render(sub, pages, [{"n": 2, "problem": "цитата источника [2] не найдена на его странице дословно"}],
-                  ["Проверяющий считает, что нужна регистрация"], 300000)
-    assert "Залог не возвращается [источник не подтверждён]." in text and "[2] ст. 999" not in text
-    assert "[1] п. 1 ст. 617 ГК РФ, ред. от 24.06.2025 (с изм. от 09.06.2026)\n" + U617 in text
-    for part in ("Исходил из того, что:", "Не удалось проверить:", "Спорные места", "Проверь сам:", "покажи это юристу"):
-        assert part in text
-    assert "юристу" not in render({**GOOD, "stakes_rub": 1000}, pages, [], [], 300000)
+def test_the_message_is_built_by_code_and_a_sentence_on_a_failed_source_is_cut():
+    pages = {U617: extract(U617, CONSULTANT, "2026-12-01T10:00:00+03:00")}
+    sub = {**GOOD, "answer": "Аренда сохраняется [1].\n\nПочему: так сказано в п. 1 ст. 617 ГК РФ [1]. Залог не возвращается [2]. Плати как раньше.",
+           "sources": GOOD["sources"] + [{"n": 2, "url": U617, "norm": "ст. 999 ГК РФ", "quote": "выдуманная цитата, которой нет"}]}
+    failed = check_citations(sub["answer"], sub["sources"], pages)
+    assert [(f["n"], f["kind"]) for f in failed] == [(2, "quote")]
+    text = render(sub, pages, failed, ["Проверяющий: нужна регистрация.\nАвтор ответа: она учтена в предположениях."],
+                  ["на кону от 300 000 ₽"], ["Число 11,1 в ответе не взято из источника и не посчитано калькулятором."])
+    assert "Залог" not in text and "[2]" not in text                    # the sentence and its source are gone
+    assert "п. 1 ст. 617 ГК РФ [1]. Плати как раньше." in text          # «п. 1 ст. 617» did not break the sentence
+    # the short conclusion, then what was assumed, then the reasons
+    assert text.startswith("Аренда сохраняется [1].\n\nИсходил из того, что:\n- договор заключён")
+    assert text.index("Исходил из того, что:") < text.index("Почему:") < text.index("Источники:")
+    assert ("[1] п. 1 ст. 617 ГК РФ, ред. от 24.06.2025 (с изм. от 09.06.2026), открыто 01.12.2026\n" + U617) in text
+    assert "Не удалось проверить:\n- ст. 999 ГК РФ: цитата не совпала с текстом на странице" in text
+    assert "- Число 11,1 в ответе" in text
+    assert "Спорные места:\n1. Проверяющий: нужна регистрация.\nАвтор ответа: она учтена" in text
+    assert "Проверь сам:" in text and text.endswith("Здесь стоит заплатить юристу: на кону от 300 000 ₽.")
+    plain = render({**GOOD, "stakes_rub": 1000}, pages, [], [], [])
+    assert "юристу" not in plain and "Спорные" not in plain and "Не удалось" not in plain
+    garant = extract("https://base.garant.ru/10164072/x/", GARANT, "t")
+    court = extract("https://sudact.ru/law/gk-rf-chast2/statia-617/", SUDACT, "t")
+    lines = render({"answer": "Так [1] и так [2].", "sources": [
+        {"n": 1, "url": garant.url, "norm": "ст. 617 ГК РФ", "quote": "x"}, {"n": 2, "url": court.url, "norm": "ст. 617 ГК РФ", "quote": "x"}]},
+        {garant.url: garant, court.url: court}, [], [], [])
+    assert "[1] ст. 617 ГК РФ, редакция на странице не указана\n" in lines         # Garant shows no edition: say so
+    assert "[2] ст. 617 ГК РФ, ред. от 24.06.2025 (с изм. от 09.06.2026), по агрегатору sudact.ru\n" in lines
+
+
+def test_sentences_are_cut_whole_and_a_bare_bullet_is_dropped():
+    answer = ("Вывод простой [1].\n\n— Первое следует из закона [2]. Это пояснение без ссылки.\n— Второе тоже [1].\n"
+              "— Третье держится только на этом [2].\n\n1. Шаг первый [2].\n2. Шаг второй.")
+    cut = cut_failed(answer, {2})
+    assert cut == "Вывод простой [1].\n\n— Это пояснение без ссылки.\n— Второе тоже [1].\n\n2. Шаг второй."
+    assert cut_failed(answer, set()) == answer
+    # one mark after two sentences covers both; a heading whose lines were all cut goes with them
+    grouped = ("Коротко: нельзя [1].\n\nПочему\n— Менять условия в одностороннем порядке нельзя. Исключения даёт только закон [2].\n\n"
+               "Что делать\n— Договориться [1]. Это оформляют допсоглашением.")
+    assert cut_failed(grouped, {2}) == "Коротко: нельзя [1].\n\nЧто делать\n— Договориться [1]. Это оформляют допсоглашением."
+
+
+def test_a_number_must_come_from_the_task_a_page_or_the_calculator():
+    task = "Платёж 134 894 ₽, пени 0,1% в день, срок до 23.12.2026, заплатили 10.01.2027."
+    answer = ("Пени 2 428,09 ₽ за 18 дней [1], а не 26 978,80 ₽: это в 11,1 раза меньше. По ст. 333 ГК и п. 5.27 договора, "
+              "постановление № 1479 от 16.09.2020. В 2027 году срок 30 дней, всего 134 894 ₽ и 0,1%.")
+    assert check_numbers(answer, [task]) == ["2 428,09", "26 978,80", "11,1"]
+    calc_out = calc("penalty", a=134894, b=0.1, days=18)
+    assert check_numbers(answer, [task, calc_out, "Арендодатель выставил 26 978,80 ₽"]) == ["11,1"]
+    assert check_numbers("Не менее 2 огнетушителей, до 20 метров, высота 1,5 метра.", ["не выше 1,5 метра от пола"]) == []
 
 
 def test_the_calculator_counts_money_and_dates_exactly():
@@ -205,15 +250,18 @@ def test_an_answer_goes_through_sources_check_and_examiner_before_it_is_text(lcf
     out = p.run("L-0001", "ЗАПРОС:\nПродали помещение, звоните +7 (921) 123-45-67. Аренда сохранится?")
     text = out["text"]
     assert text.startswith("Договор аренды сохраняется при смене собственника [1].")
-    assert "[1] п. 1 ст. 617 ГК РФ, ред. от 24.06.2025 (с изм. от 09.06.2026)" in text and "покажи это юристу" in text
+    assert "[1] п. 1 ст. 617 ГК РФ, ред. от 24.06.2025 (с изм. от 09.06.2026), открыто 01.12.2026" in text
+    assert text.endswith("Здесь стоит заплатить юристу: на кону от 300 000 ₽.")
     writer, examiner = seen[0], seen[2]
     assert writer["model"] == "anthropic/claude-fable-5.2" and writer["cache_control"] == {"type": "ephemeral"}
     names = [t.get("function", {}).get("name") or t["type"] for t in writer["tools"]]
-    assert names == ["openrouter:web_search", "open_page", "calc", "submit_answer"]
+    assert names == ["openrouter:web_search", "open_page", "find_article", "calc", "submit_answer"]
     assert "consultant.ru" in writer["tools"][0]["parameters"]["allowed_domains"]
     assert "[ТЕЛЕФОН-1]" in writer["messages"][1]["content"] and "921" not in json.dumps(seen, ensure_ascii=False)
     assert examiner["model"] == "openai/gpt-6.2-sol" and "cache_control" not in examiner
-    assert QUOTE in examiner["messages"][1]["content"]                 # the examiner sees the quote it must test
+    seen_by_examiner = examiner["messages"][1]["content"]
+    assert QUOTE in seen_by_examiner and "ТЕКСТ СТРАНИЦЫ:" in seen_by_examiner     # the quote and the page it came from
+    assert "переходят к наследнику" in seen_by_examiner                             # the page, not only the quote
     assert out["usage"]["calls"] == 3 and out["usage"]["pages_opened"] == 1 and out["usage"]["failed_sources"] == 0
 
 
@@ -227,25 +275,50 @@ def test_a_wrong_quote_is_sent_back_and_after_three_tries_the_source_is_cut(lcfg
     seen.clear()
     p = pipe(lcfg, [reply(calls=[("open_page", {"url": U617})])] + [reply(calls=[("submit_answer", wrong)])] * 3
              + [NO_OBJECTIONS], seen)
-    text = p.run("L-2", "вопрос")["text"]
-    assert "[источник не подтверждён]" in text and "Источники:" not in text and "Не удалось проверить:" in text
+    with pytest.raises(LLMError, match="no source of the answer passed the check"):
+        p.run("L-2", "вопрос")                                          # nothing checked is left: nothing is sent
+    seen.clear()
+    half = {**GOOD, "answer": "Аренда сохраняется [1].\n\nЗалог вернут сразу [2].",
+            "sources": GOOD["sources"] + wrong["sources"][:1]}
+    half["sources"][1] = {**half["sources"][1], "n": 2, "norm": "ст. 999 ГК РФ"}
+    p = pipe(lcfg, [reply(calls=[("open_page", {"url": U617})])] + [reply(calls=[("submit_answer", half)])] * 3
+             + [NO_OBJECTIONS], seen)
+    out = p.run("L-2b", "вопрос")
+    assert "Залог" not in out["text"] and "ст. 999 ГК РФ: цитата не совпала" in out["text"]
+    assert "Залог" not in seen[-1]["messages"][1]["content"]            # the examiner gets the answer after the cut
+    assert out["usage"]["failed_sources"] == 1
 
 
 def test_a_serious_objection_goes_back_to_the_writer_and_a_rebuttal_is_shown(lcfg):
     objection = reply(calls=[("objections", {"items": [
         {"point": "Не сказано, что без регистрации договор не действует против нового собственника", "severity": "major"},
         {"point": "Опечатка", "severity": "minor"}]})])
-    settled = {**GOOD, "answer": "Аренда сохраняется [1], если договор зарегистрирован.",
-               "rebuttals": ["Регистрация учтена в предположениях"]}
+    settled = {**GOOD, "answer": "Аренда сохраняется [1], если договор зарегистрирован.", "stakes_rub": 0,
+               "objection_replies": [{"n": 1, "fixed": False, "note": "Регистрация учтена в предположениях."}]}
     seen = []
     p = pipe(lcfg, [reply(calls=[("open_page", {"url": U617})]), reply(calls=[("submit_answer", GOOD)]), objection,
                     reply(calls=[("submit_answer", settled)])], seen)
     out = p.run("L-3", "вопрос")
     assert out["text"].startswith("Аренда сохраняется [1], если договор зарегистрирован.")
-    assert "Спорные места (проверяющий не согласился):\n- Регистрация учтена в предположениях" in out["text"]
+    assert ("Спорные места:\n1. Проверяющий: Не сказано, что без регистрации договор не действует против нового "
+            "собственника\nАвтор ответа: Регистрация учтена в предположениях.") in out["text"]
+    assert out["text"].endswith("Здесь стоит заплатить юристу: проверяющий и автор ответа не сошлись, см. «Спорные места».")
     back = seen[3]["messages"][-1]["content"]
+    assert "objection_replies" in back
     assert "ВОЗРАЖЕНИЯ ПРОВЕРЯЮЩЕГО" in back and "без регистрации" in back and "Опечатка" not in back
-    assert out["usage"]["serious_objections"] == 1 and out["usage"]["objections"] == 2
+    assert out["usage"]["serious_objections"] == 1 and out["usage"]["objections"] == 2 and out["usage"]["disputed"] == 1
+    # an objection the writer neither fixed nor answered is not lost: it is shown as open
+    silent = {**GOOD, "stakes_rub": 0}
+    seen.clear()
+    p = pipe(lcfg, [reply(calls=[("open_page", {"url": U617})]), reply(calls=[("submit_answer", GOOD)]), objection]
+             + [reply(calls=[("submit_answer", silent)])] * 3, seen)
+    out = p.run("L-3b", "вопрос")
+    assert "НЕТ ОТВЕТА НА ВОЗРАЖЕНИЯ: 1" in seen[4]["messages"][-1]["content"]      # told once, then twice
+    assert "Автор ответа на это возражение не ответил." in out["text"]
+    fixed = {**GOOD, "stakes_rub": 0, "objection_replies": [{"n": 1, "fixed": True}]}
+    out = pipe(lcfg, [reply(calls=[("open_page", {"url": U617})]), reply(calls=[("submit_answer", GOOD)]), objection,
+                      reply(calls=[("submit_answer", fixed)])], []).run("L-3c", "вопрос")
+    assert "Спорные места" not in out["text"] and "юристу" not in out["text"]
 
 
 def test_no_answer_leaves_without_the_examiners_verdict_or_a_handed_in_answer(lcfg):
@@ -273,6 +346,18 @@ def test_intake_asks_refuses_or_passes_and_never_answers(lcfg):
     ready = reply(calls=[("intake_result", {"ready": True, "summary": "Арендатор ООО, договор зарегистрирован."})])
     r = pipe(lcfg, [ready], []).intake("Продали помещение", "ООО, зарегистрирован")
     assert r["ready"] and "ЕГО ОТВЕТЫ НА ВОПРОСЫ:\nООО, зарегистрирован" in r["brief"] and "КРАТКО:" in r["brief"]
+    assert r["summary"] == "Арендатор ООО, договор зарегистрирован."
+    # the examiner gets the neutral summary and his answers, not his own wording of the request
+    assert facts(r["brief"]) == ("ФАКТЫ И ВОПРОС:\nАрендатор ООО, договор зарегистрирован.\n\n"
+                                 "ОТВЕТЫ ВЛАДЕЛЬЦА НА УТОЧНЯЮЩИЕ ВОПРОСЫ:\nООО, зарегистрирован")
+    assert facts("ЗАПРОС:\nбез краткого изложения") == "ЗАПРОС:\nбез краткого изложения"
+    many = reply(calls=[("intake_result", {"ready": False, "questions": [f"Вопрос {i}?" for i in range(1, 9)]})])
+    assert len(pipe(lcfg, [many], []).intake("вопрос")["questions"]) == 5
+    follow = pipe(lcfg, [ready], seen)
+    seen.clear()
+    r = follow.intake("А если договор не зарегистрирован?", context="Он спрашивал: про аренду\n\nОн получил ответ:\nАренда сохраняется.")
+    assert seen[0]["messages"][1]["content"].startswith("ПРЕДЫДУЩИЙ РАЗГОВОР:\nОн спрашивал: про аренду")
+    assert facts(r["brief"]).startswith("ПРЕДЫДУЩИЙ РАЗГОВОР:\nОн спрашивал: про аренду")
     refuse = reply(calls=[("intake_result", {"ready": False, "refuse": True, "message": "С этим не помогу."})])
     assert pipe(lcfg, [refuse], []).intake("Как не платить НДС через подставную фирму?") == {
         "refuse": True, "ready": False, "questions": [], "message": "С этим не помогу."}
@@ -319,22 +404,29 @@ def test_a_job_cut_off_by_a_restart_is_marked_failed_and_old_jobs_are_removed(lc
     assert other.start(alive, lambda j, b: {"text": "x"}) is False      # nor start it a second time
     assert [j["id"] for j in other.recent()] == [alive, stuck] and "request" not in other.recent()[0]
     lcfg._now = datetime(2027, 2, 1, 10, 0)
-    assert Jobs(lcfg).get(stuck) is None                                # older than keep_days
+    assert Jobs(lcfg).get(stuck) is not None                            # two months old: kept
+    lcfg._now = datetime(2027, 4, 1, 10, 0)
+    assert Jobs(lcfg).get(stuck) is None                                # older than keep_days (90)
 
 
 class FakePipeline:
     def __init__(self):
         self.asked = []
 
-    def intake(self, request, answers="", force=False, job=""):
+    def intake(self, request, answers="", force=False, job="", context=""):
         self.asked.append((request, answers, force))
+        self.context = context
         if "НДС" in request:
             return {"refuse": True, "ready": False, "questions": [], "message": "С этим не помогу."}
         if not answers:
             return {"refuse": False, "ready": False, "questions": ["Кто арендатор?"], "brief": ""}
-        return {"refuse": False, "ready": True, "questions": [], "brief": request + " / " + answers}
+        return {"refuse": False, "ready": True, "questions": [], "brief": request + " / " + answers,
+                "summary": "арендатор — " + answers}
 
-    def run(self, job, brief):
+    def run(self, job, brief, may_ask=False):
+        self.may_ask = may_ask
+        if "спроси" in brief and may_ask:
+            return {"ask": "Чтобы ответить точно, уточни: Договор зарегистрирован?", "usage": {}}
         return {"text": "ОТВЕТ: " + brief, "usage": {}}
 
 
@@ -349,9 +441,12 @@ def test_the_tools_ask_first_then_announce_then_deliver(tools):
     first = server.intake("Продали помещение, что с арендой?")
     assert first["ready"] is False and first["text"] == "Чтобы ответить точно, уточни: Кто арендатор?"
     assert "Do not answer the legal question yourself" in first["instruction"]
-    assert server.result(first["brief"])["ok"] is False                 # no answer before his reply
+    again = server.result(first["brief"], wait=0)                       # no answer before his reply: the questions again
+    assert again["ready"] is False and again["text"] == first["text"]
     second = server.intake(brief=first["brief"], answers="ООО")
-    assert second["ready"] and second["notice"].startswith("Принял.") and "legal_run" in second["instruction"]
+    assert second["ready"] and "legal_run" in second["instruction"]
+    assert second["notice"].startswith("Принял. Понял задачу так: арендатор — ООО\n\nГотовлю ответ")
+    assert server._state["jobs"].get(second["brief"])["status"] in ("running", "done")     # started at intake
     done = server.result(second["brief"], wait=5)
     assert done["done"] and done["text"] == "ОТВЕТ: Продали помещение, что с арендой? / ООО"
     assert "exactly as it is" in done["instruction"]
@@ -370,7 +465,7 @@ def test_a_job_that_is_still_running_tells_the_bot_how_to_come_back(tools, lcfg)
     r = server.result(job, wait=0)
     assert r["done"] is False and r["text"].startswith("Ещё готовлю ответ")
     assert r["check_in"] == "in 4m" and f'brief="{job}"' in r["check_prompt"] and "scheduled=true" in r["check_prompt"]
-    assert "cronjob_manage" in r["instruction"]
+    assert "cronjob_manage" in r["instruction"] and "attach_to_session=true" in r["instruction"]
     again = server.result(job, wait=0, scheduled=True)                  # the check itself cannot schedule: it waits again
     assert again["done"] is False and "text" not in again and "Call legal_result again" in again["instruction"]
     jobs.save(job, status="done", text="ОТВЕТ")
@@ -379,7 +474,7 @@ def test_a_job_that_is_still_running_tells_the_bot_how_to_come_back(tools, lcfg)
 
 def test_after_two_rounds_of_questions_intake_must_go_on(tools):
     first = server.intake("вопрос")
-    tools.intake = lambda request, answers="", force=False, job="": (
+    tools.intake = lambda request, answers="", force=False, job="", context="": (
         tools.asked.append(force) or {"refuse": False, "ready": force, "questions": [] if force else ["Ещё вопрос?"], "brief": "b"})
     assert server.intake(brief=first["brief"], answers="не знаю")["ready"] is False
     assert server.intake(brief=first["brief"], answers="не помню")["ready"] is True
@@ -396,7 +491,13 @@ def test_a_prepared_draft_can_be_checked_without_the_writer(lcfg):
     assert len(seen) == 1 and seen[0]["model"] == "openai/gpt-6.2-sol"         # the examiner only; no writer call
     assert [f["n"] for f in out["failed"]] == [2] and out["unopened"][0]["url"] == "https://evil.example/x"
     assert out["objections"] == [{"point": "Не учтена регистрация договора", "severity": "major"}]
-    assert "Залог вернут сразу [источник не подтверждён]." in out["text"] and out["usage"]["calls"] == 1
+    assert out["text"].startswith("Аренда сохраняется [1].") and "Залог" not in out["text"]
+    assert out["usage"]["calls"] == 1 and out["closed"] is False and out["odd"] == []
+    assert seen[0]["messages"][1]["content"].startswith("ФАКТЫ И ВОПРОС:\nПродали помещение.")
+    assert "Залог вернут сразу [2]" in seen[0]["messages"][1]["content"]       # the examiner judges the draft as written
+    lost = pipe(lcfg, [objection], []).replay({**draft, "answer": "Залог вернут сразу [2], это 12 345,67 ₽.",
+                                               "sources": draft["sources"][1:]}, examine=False)
+    assert lost["closed"] is True and lost["text"] == "" and lost["odd"] == ["12 345,67"]
     seen.clear()
     free = pipe(lcfg, [objection], seen).replay(draft, examine=False)
     assert seen == [] and free["objections"] == [] and free["usage"]["cost_usd"] == 0
@@ -413,10 +514,12 @@ def test_the_operator_sees_jobs_as_numbers_and_can_replay_drafts(lcfg, tmp_path,
     jobs.save(job, status="done", text="Секретный ответ", usage=json.dumps({
         "seconds": 212, "calls": 9, "cost_usd": 1.42, "prompt_tokens": 1000, "cached_tokens": 640,
         "pages_opened": 4, "objections": 2, "serious_objections": 1, "failed_sources": 0}))
-    ops.cmd_legal_jobs(lcfg, Namespace(days=30))
+    ops.cmd_legal_jobs(lcfg, Namespace(days=30, show=None))
     out = capsys.readouterr().out
     assert "L-0001" in out and "1.42" in out and "64%" in out and "1 of 2" in out and "not picked up yet" in out
     assert "Секретный" not in out                                       # numbers only, never the text
+    ops.cmd_legal_jobs(lcfg, Namespace(days=30, show="l-0001"))         # the operator asks for one stored answer
+    assert capsys.readouterr().out.strip() == "Секретный ответ"
 
     drafts = tmp_path / "drafts.json"
     drafts.write_text(json.dumps([{"id": "A-1", "task": "Вопрос", **GOOD}, {"id": "A-2", "task": "Вопрос", **GOOD}],
@@ -429,3 +532,144 @@ def test_the_operator_sees_jobs_as_numbers_and_can_replay_drafts(lcfg, tmp_path,
     assert "examiner: 0 objection(s)" in out and "Источники:" in out and "drafts: 1" in out
     with pytest.raises(SystemExit, match="cannot read the drafts file"):
         ops.cmd_legal_replay(lcfg, Namespace(file=str(tmp_path / "none.json"), only=None, no_examiner=True, show_text=False))
+
+
+def test_a_whole_acts_page_gives_its_contents_so_a_missing_article_can_be_seen():
+    root = "https://www.consultant.ru/document/cons_doc_LAW_9027/"
+    html = """<html><head><title>"Гражданский кодекс Российской Федерации (часть вторая)" \\ КонсультантПлюс</title></head><body>
+    <div class="document-page__content"><p>ГРАЖДАНСКИЙ КОДЕКС РОССИЙСКОЙ ФЕДЕРАЦИИ</p><p>ЧАСТЬ ВТОРАЯ</p></div>
+    <div class="document-page__toc"><ul><li><a href="/document/cons_doc_LAW_9027/aaa619/">Статья 619. Досрочное расторжение
+    договора по требованию арендодателя</a></li><li><a href="/document/cons_doc_LAW_9027/bbb620/">Статья 620. Досрочное
+    расторжение договора по требованию арендатора</a></li><li><a href="https://evil.example/x">Чужая ссылка</a></li></ul></div>
+    <div class="pages"><a href="/document/cons_doc_LAW_9027/next/" class="pages__right">Дальше</a></div></body></html>"""
+    page = extract(root, html, "t")
+    assert "Статья 620. Досрочное расторжение договора по требованию арендатора — https://www.consultant.ru/document/cons_doc_LAW_9027/bbb620/" in page.text
+    assert "evil.example" not in page.text and "Дальше" not in page.text and page.status == "in_force"
+    found = for_model(page, find="Статья 619")
+    assert "aaa619" in found and "bbb620" in found                      # the neighbour line shows what comes next
+    assert "не найдены" in for_model(page, find="Статья 619.1")
+    title = [{"n": 1, "url": root, "norm": "оглавление ГК РФ, часть вторая", "quote": "Досрочное расторжение договора по требованию арендатора"}]
+    assert check_citations("За статьёй 619 сразу идёт статья 620 [1].", title, {root: page}) == []
+
+
+# ---- what the check against the BRD added ---------------------------------------------------------
+def test_the_examiner_gets_neutral_facts_not_the_owners_wording(lcfg):
+    seen = []
+    brief = ("ЗАПРОС:\nНовый собственник — жулик, он ведь не вправе нас выгнать, правда?\n\n"
+             "КРАТКО:\nПомещение продано. Новый собственник требует освободить его.")
+    p = pipe(lcfg, [reply(calls=[("open_page", {"url": U617})]), reply(calls=[("submit_answer", {**GOOD, "stakes_rub": 0})]),
+                    NO_OBJECTIONS], seen)
+    p.run("L-12", brief)
+    assert "жулик" in seen[0]["messages"][1]["content"]                 # the writer reads his own words
+    examiner = seen[2]["messages"][1]["content"]
+    assert "жулик" not in examiner and examiner.startswith("ФАКТЫ И ВОПРОС:\nПомещение продано.")
+
+
+def test_the_writer_can_stop_and_ask_but_only_while_rounds_are_left(lcfg):
+    seen = []
+    ask = reply(calls=[("ask_owner", {"questions": ["Договор зарегистрирован в Росреестре?", "x?", "y?", "z?"]})])
+    out = pipe(lcfg, [ask], seen).run("L-7", "вопрос", may_ask=True)
+    assert out["ask"] == "Чтобы ответить точно, уточни:\n1. Договор зарегистрирован в Росреестре?\n2. x?\n3. y?"
+    assert "text" not in out and out["usage"]["asked"] == 1
+    assert [t.get("function", {}).get("name") or t["type"] for t in seen[0]["tools"]][-1] == "ask_owner"
+    seen.clear()
+    p = pipe(lcfg, [ask, reply(calls=[("open_page", {"url": U617})]), reply(calls=[("submit_answer", GOOD)]),
+                    NO_OBJECTIONS], seen)
+    out = p.run("L-7b", "вопрос")                                       # no rounds left: the tool is not offered
+    assert "ask_owner" not in json.dumps(seen[0]["tools"]) and "there is no tool named" in seen[1]["messages"][-1]["content"]
+    assert out["text"].startswith("Договор аренды сохраняется")
+
+
+def test_a_question_from_the_middle_of_the_work_reaches_the_owner_and_counts_as_a_round(tools):
+    got = {}
+
+    def fake_intake(request, answers="", force=False, job="", context=""):
+        got.update(context=context, force=force)
+        return {"refuse": False, "ready": True, "questions": [], "brief": request + " / " + answers, "summary": ""}
+    tools.intake = fake_intake
+    first = server.intake("спроси про регистрацию")
+    assert first["ready"] and first["notice"].startswith("Принял. Готовлю ответ")
+    asked = server.result(first["brief"], wait=5)                       # the writer stopped to ask
+    assert asked["ready"] is False and asked["text"].endswith("Договор зарегистрирован?") and "legal_intake" in asked["instruction"]
+    assert server.intake(brief=first["brief"], answers="да")["ready"] and got["force"] is False
+    assert server.result(first["brief"], wait=5)["ready"] is False      # it may ask once more: the second and last round
+    assert server.intake(brief=first["brief"], answers="не знаю")["ready"] and got["force"] is True
+    done = server.result(first["brief"], wait=5)
+    assert done["done"] and tools.may_ask is False                      # no third question, whatever the writer wants
+    assert done["text"] == "ОТВЕТ: спроси про регистрацию / да\nне знаю"
+    # a question that continues this answer carries the earlier question and the answer with it
+    nxt = server.intake("А если договор не зарегистрирован?", previous=first["brief"])
+    assert nxt["ready"] and got["context"].startswith("Он спрашивал: спроси про регистрацию\nЕго уточнения: да; не знаю")
+    assert "Он получил ответ:\nОТВЕТ: спроси про регистрацию" in got["context"]
+    assert server._state["jobs"].get(nxt["brief"])["context"] == got["context"]
+    server.intake("Новый вопрос", previous="L-9999")
+    assert got["context"] == ""                                         # an unknown number is not an error
+
+
+def test_the_resolver_finds_an_article_or_says_the_act_has_none(lcfg):
+    root = "https://www.consultant.ru/document/cons_doc_LAW_{}/"
+
+    def toc(*items):
+        return ('<html><head><title>Кодекс</title></head><body><div class="document-page__content"><p>'
+                + "КОДЕКС РОССИЙСКОЙ ФЕДЕРАЦИИ " * 10 + '</p></div><div class="document-page__toc"><ul>'
+                + "".join(f'<li><a href="/document/x/{h}/">{t}</a></li>' for h, t in items) + "</ul></div></body></html>")
+    pages = {root.format(5142): toc(("a1", "Статья 1. Основные начала гражданского законодательства"),
+                                    ("a61", "Статья 61. Ликвидация юридического лица")),
+             root.format(9027): toc(("b617", "Статья 617. Сохранение договора аренды в силе при изменении сторон"),
+                                    ("b619", "Статья 619. Досрочное расторжение договора по требованию арендодателя")),
+             root.format(34154): toc(("c1110", "Статья 1110. Наследование")),
+             root.format(64629): toc(("d1225", "Статья 1225. Охраняемые результаты интеллектуальной деятельности"))}
+    seen = []
+    src = Sources(lcfg, web(pages, seen))
+    text, opened = src.find_article("гк", "617")
+    assert ("Статья 617. Сохранение договора аренды в силе при изменении сторон — "
+            "https://www.consultant.ru/document/x/b617/") in text
+    assert len(seen) == 2 and [p.url for p in opened] == [root.format(5142), root.format(9027)]
+    text, opened = src.find_article("ГК", "619.1")
+    assert text.startswith("В оглавлении акта «Гражданский кодекс РФ» статьи 619.1 нет. Есть: Статья 619.")
+    assert len(opened) == 4 and len(seen) == 4                          # contents pages are kept, not fetched again
+    short = src.find_article("ГК", "61")[0]
+    assert "Статья 61. Ликвидация" in short and "617" not in short
+    assert src.find_article("УК", "105")[0].startswith("ОШИБКА: акта «УК» в списке нет")
+    assert src.find_article("ГК", "шестьсот")[0].startswith("ОШИБКА")
+    assert len(seen) == 4
+
+
+def test_a_job_that_runs_past_its_time_is_stopped(lcfg):
+    import time
+    seen = []
+    models = Models(lcfg, service([reply("ok")], seen), sleep=lambda s: None)
+    with pytest.raises(LLMError, match="took too long"):
+        models.chat("write", "anthropic/claude-fable-5.2", [{"role": "user", "content": "x"}], deadline=time.monotonic() - 1)
+    assert seen == []                                                   # no call was made, so nothing was spent
+    lcfg.legal.max_minutes = 0
+    with pytest.raises(LLMError, match="took too long"):
+        pipe(lcfg, [reply(calls=[("submit_answer", GOOD)])], []).run("L-9", "вопрос")
+
+
+def test_the_lawyer_line_does_not_hang_on_the_models_guess(lcfg):
+    assert rubles("требует 405 000 ₽ и коммуналку 58 645,31 руб.") == 405000
+    assert rubles("ущерб 1,2 млн руб., депозит 157 тыс. руб") == 1200000 and rubles("без сумм") == 0
+    low = {**GOOD, "stakes_rub": 0}
+    p = pipe(lcfg, [reply(calls=[("open_page", {"url": U617})]), reply(calls=[("submit_answer", low)]), NO_OBJECTIONS], [])
+    text = p.run("L-8", "ЗАПРОС:\nАрендодатель требует 405 000 ₽. Платить?")["text"]
+    assert text.endswith("Здесь стоит заплатить юристу: на кону от 300 000 ₽.")
+
+
+def test_a_number_the_writer_counted_itself_is_sent_back_and_then_named(lcfg):
+    counted = {**GOOD, "stakes_rub": 0, "answer": "Аренда сохраняется [1]. Пени составят 2 428,09 ₽."}
+    brief = "ЗАПРОС:\nПлатёж 134 894 ₽, пени 0,1% в день, просрочка 18 дней."
+    seen = []
+    p = pipe(lcfg, [reply(calls=[("open_page", {"url": U617})]), reply(calls=[("submit_answer", counted)]),
+                    reply(calls=[("calc", {"op": "penalty", "a": 134894, "b": 0.1, "days": 18})]),
+                    reply(calls=[("submit_answer", counted)]), NO_OBJECTIONS], seen)
+    out = p.run("L-10", brief)
+    back = seen[2]["messages"][-1]["content"]
+    assert "ПРОВЕРКА ЧИСЕЛ НЕ ПРОЙДЕНА" in back and "2 428,09" in back
+    assert "Не удалось проверить" not in out["text"] and out["usage"]["odd_numbers"] == 0     # calc gave it an origin
+    seen.clear()
+    p = pipe(lcfg, [reply(calls=[("open_page", {"url": U617})])] + [reply(calls=[("submit_answer", counted)])] * 3
+             + [NO_OBJECTIONS], seen)
+    out = p.run("L-11", brief)
+    assert "- Число 2 428,09 в ответе не взято из источника и не посчитано калькулятором." in out["text"]
+    assert out["usage"]["odd_numbers"] == 1

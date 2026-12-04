@@ -10,7 +10,7 @@
   secretary-ops competitors-probe      test tour: what each map service really returns for one address
   secretary-ops legal-probe <check>    legal step 0: sources | search | page (docs/LEGAL.md)
   secretary-ops legal-spend            legal support: calls, tokens, cached share and cost
-  secretary-ops legal-jobs             legal support: one line per job, numbers only
+  secretary-ops legal-jobs             legal support: one line per job, numbers only; --show L-0001 prints one answer
   secretary-ops legal-replay           legal dry run: prepared drafts through the checks and the examiner
   secretary-ops stats                  task-store success measures
 
@@ -303,7 +303,14 @@ def cmd_legal_spend(cfg, a):
 def cmd_legal_jobs(cfg, a):
     """One line per legal job: time, calls, cost and what the checks found. Never the question or the answer."""
     from .legal.jobs import Jobs
-    rows = Jobs(cfg).recent(a.days)
+    jobs = Jobs(cfg)
+    if a.show:                  # the stored answer, to compare with what the bot sent to the chat
+        job = jobs.get(a.show)
+        if not job:
+            sys.exit(f"there is no legal job {a.show!r}")
+        print(job["text"] or f"(no text: status {job['status']}" + (f", {job['error']}" if job["error"] else "") + ")")
+        return
+    rows = jobs.recent(a.days)
     if not rows:
         print(f"no legal jobs in the last {a.days} days")
         return
@@ -350,6 +357,10 @@ def cmd_legal_replay(cfg, a):
                 print(f"   NOT OPENED [{u['n']}] {u['url']}: {u['error']}")
             for f in r["failed"]:
                 print(f"   FAILED   {f['problem']}")
+            if r["closed"]:
+                print("   CLOSED   no source passed the check: the skill would send nothing")
+            if r["odd"]:
+                print(f"   numbers not from the task or a page: {'; '.join(r['odd'])}")
             if a.no_examiner:
                 print("   examiner: skipped")
             else:
@@ -384,7 +395,7 @@ def main() -> None:
     p.add_argument("--url", action="append"); p.add_argument("--expect", action="append")
     p.add_argument("--engine", default="auto"); p.add_argument("--file")
     p = sub.add_parser("legal-spend"); p.add_argument("--days", type=int, default=30)
-    p = sub.add_parser("legal-jobs"); p.add_argument("--days", type=int, default=30)
+    p = sub.add_parser("legal-jobs"); p.add_argument("--days", type=int, default=30); p.add_argument("--show")
     p = sub.add_parser("legal-replay"); p.add_argument("--file", required=True)
     p.add_argument("--only", action="append"); p.add_argument("--no-examiner", action="store_true")
     p.add_argument("--show-text", action="store_true")

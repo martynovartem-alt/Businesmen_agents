@@ -48,7 +48,8 @@ legal:
   writer_model: anthropic/claude-fable-5.2   # the model that researches and writes
   examiner_model: openai/gpt-6.2-sol         # the model that attacks the draft; keep it from another vendor
   lawyer_threshold_rub: 300000               # from this amount the answer says to show it to a lawyer
-  keep_days: 30                              # how long a question and its answer stay on the VM
+  keep_days: 90                              # how long a question and its answer stay on the VM
+  max_minutes: 12                            # a job that runs longer is stopped and reported as failed
   prompt_caching: true                       # re-read the repeated start of a prompt at a tenth of the price
   daily_limit_usd: 15                        # no model call once today's legal spend reaches it; 0 = no limit
   extra_sites: []                            # sites allowed on top of the built-in list

@@ -83,7 +83,7 @@ class Models:
     def _client(self):
         if self._http is None:
             import httpx
-            self._http = httpx.Client(timeout=httpx.Timeout(600, connect=15))
+            self._http = httpx.Client(timeout=httpx.Timeout(240, connect=15))
         return self._http
 
     def spent_today(self) -> float:
@@ -172,11 +172,12 @@ class Models:
 
     def chat(self, role: str, model: str, messages: list[dict], *, tools: list[Tool] | None = None,
              search_sites: list[str] | None = None, max_tokens: int = 8000, max_rounds: int = 12,
-             job: str = "", extra: dict | None = None) -> Reply:
+             job: str = "", extra: dict | None = None, deadline: float | None = None) -> Reply:
         """One step of a job: call the model, run the tools it asks for, and return its final text.
 
         `messages` is extended in place with the model's turns and the tool results, so the caller
         can go on with the same conversation and the cached beginning stays byte for byte the same.
+        `deadline` is a time.monotonic() value: once it has passed, no further call is made.
         """
         key = env("OPENROUTER_API_KEY")
         if not key:
@@ -185,6 +186,8 @@ class Models:
         by_name = {t.name: t for t in tools}
         reply = Reply(text="")
         for _ in range(max_rounds):
+            if deadline is not None and time.monotonic() >= deadline:
+                raise LLMError("the answer took too long and was stopped")
             limit = self.cfg.legal.daily_limit_usd
             if limit > 0 and self.spent_today() >= limit:
                 raise LLMError(f"today's limit for legal work (${limit:g}) is used up; it resets tomorrow")

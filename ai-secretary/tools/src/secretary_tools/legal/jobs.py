@@ -26,7 +26,7 @@ from ..config import ClientConfig
 from .llm import LLMError
 
 log = logging.getLogger(__name__)
-FIELDS = ("status", "request", "answers", "rounds", "brief", "text", "error", "usage", "beat", "delivered")
+FIELDS = ("status", "request", "answers", "rounds", "brief", "text", "error", "usage", "beat", "delivered", "context")
 BEAT_SECONDS = 10           # a running job writes the time this often
 STALE_SECONDS = 90          # a running job silent for this long has lost its process
 INTERRUPTED = "the job was cut off by a restart"
@@ -43,6 +43,9 @@ class Jobs:
                 request TEXT NOT NULL DEFAULT '', answers TEXT NOT NULL DEFAULT '', rounds INTEGER NOT NULL DEFAULT 0,
                 brief TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
                 usage TEXT NOT NULL DEFAULT '', beat REAL NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0)""")
+            have = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+            if "context" not in have:           # added after the first install: what a follow-up question refers to
+                db.execute("ALTER TABLE jobs ADD COLUMN context TEXT NOT NULL DEFAULT ''")
             db.execute("DELETE FROM jobs WHERE created_at < date(?, ?)",
                        (cfg.today().isoformat(), f"-{int(cfg.legal.keep_days)} days"))
 
@@ -112,7 +115,11 @@ class Jobs:
         threading.Thread(target=beat, daemon=True, name=f"legal-beat-{job_id}").start()
         try:
             out = run(job_id, brief)
-            self.save(job_id, status="done", text=out["text"], usage=json.dumps(out.get("usage") or {}))
+            usage = json.dumps(out.get("usage") or {})
+            if out.get("ask"):              # the writer needs a fact from the owner: back to questions
+                self.save(job_id, status="asking", text=out["ask"], usage=usage)
+            else:
+                self.save(job_id, status="done", text=out["text"], usage=usage)
         except LLMError as e:
             self.save(job_id, status="failed", error=str(e))
         except Exception as e:              # a bug must end as a failed job with a reason, never as silence
@@ -123,11 +130,11 @@ class Jobs:
 
     def wait(self, job_id: str, seconds: float, poll: float = 2.0,
              sleep: Callable[[float], None] = time.sleep) -> dict | None:
-        """The job as it stands when it finishes, or after `seconds` if it is still running."""
+        """The job as it stands when it stops (done, failed or back to questions), or after `seconds`."""
         deadline = time.monotonic() + seconds
         while True:
             job = self.get(job_id)
-            if job is None or job["status"] in ("done", "failed") or time.monotonic() >= deadline:
+            if job is None or job["status"] not in ("ready", "running") or time.monotonic() >= deadline:
                 return job
             sleep(poll)
 

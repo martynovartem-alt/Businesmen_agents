@@ -50,7 +50,7 @@ def test_hook_installs_the_profile_and_leaves_hermes_env_alone(box):
     installed = sorted(p.name for p in (home / "skills").iterdir())
     assert installed == ["creative-session", "daily-feed", "daily-results", "evening-summary", "first-run", "legal-support", "monthly-report", "morning-plan",
                          "secretary-capture", "yclients-reports"]
-    assert (home / "scripts" / "cost_line.sh").exists()
+    assert (home / "scripts" / "cost_line.sh").exists() and (home / "scripts" / "legal_delivery_test.sh").exists()
     assert (local / "client.yaml").exists() and (local / "glossary.yaml").exists() and (local / "data").is_dir()
     assert "as hermes secretary-ops init-sheet" in log.read_text()        # sheet set-up runs as the assistant's user
 

@@ -16,6 +16,7 @@ import sqlite3
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
+from urllib.parse import urljoin
 
 from ..config import ClientConfig
 from .probe import SITES, UA, _host, decode, on_list, visible_text
@@ -50,6 +51,7 @@ class Rule:
     title: tuple[str, ...] = ()         # blocks that name the act and its edition
     notice: tuple[str, ...] = ()        # blocks where the site says whether the act is in force
     drop: tuple[str, ...] = ()          # blocks inside the text that are the site's own inserts
+    toc: tuple[str, ...] = ()           # the block with the act's table of contents: links to its articles
     cut: tuple[str, ...] = ()           # the text ends where the first of these lines begins
     silent_means_in_force: bool = False  # the site flags acts that lost force and says nothing otherwise
 
@@ -57,10 +59,29 @@ class Rule:
 RULES = {
     "consultant.ru": Rule(text=("document-page__content",), title=("document-page__title-link", "document-page__title"),
                           notice=("document-page__balloon",), drop=("document__insert", "doc-roll"),
-                          silent_means_in_force=True),
+                          toc=("document-page__toc",), silent_means_in_force=True),
     "garant.ru": Rule(text=("doc_content",), cut=("Открыть документ в", "<< ")),
     "sudact.ru": Rule(text=("law_text_body", "lawchunkbody_*"), title=("search3ppTitle",), notice=("contentInfo",)),
 }
+
+# The norm resolver: the acts behind most of an owner's questions, and where each lives on ConsultantPlus.
+# A code in several parts is one entry; the article is looked for in each part's table of contents.
+# The document numbers were opened and checked on 4 December 2026.
+ACTS = {
+    "ГК": ("Гражданский кодекс РФ", (5142, 9027, 34154, 64629)),
+    "НК": ("Налоговый кодекс РФ", (19671, 28165)),
+    "ТК": ("Трудовой кодекс РФ", (34683,)),
+    "ЖК": ("Жилищный кодекс РФ", (51057,)),
+    "ГПК": ("Гражданский процессуальный кодекс РФ", (39570,)),
+    "АПК": ("Арбитражный процессуальный кодекс РФ", (37800,)),
+    "КоАП": ("Кодекс РФ об административных правонарушениях", (34661,)),
+    "ЗоЗПП": ("Закон РФ «О защите прав потребителей»", (305,)),
+    "ООО": ("Федеральный закон «Об обществах с ограниченной ответственностью»", (17819,)),
+    "ПДн": ("Федеральный закон «О персональных данных»", (61801,)),
+    "Реклама": ("Федеральный закон «О рекламе»", (58968,)),
+    "Лицензирование": ("Федеральный закон «О лицензировании отдельных видов деятельности»", (113658,)),
+}
+ACT_ROOT = "https://www.consultant.ru/document/cons_doc_LAW_{}/"
 
 _VOID = {"br", "img", "hr", "meta", "link", "input", "source", "area", "base", "col", "embed", "param", "track", "wbr"}
 _SKIP = {"script", "style", "noscript", "svg", "iframe", "button", "form", "nav", "header", "footer", "select"}
@@ -129,6 +150,57 @@ class _Grab(HTMLParser):
             self.out.append(data)
 
 
+class _Links(HTMLParser):
+    """The links inside the blocks in `want`, as (address, words). Nesting is counted as in _Grab."""
+
+    def __init__(self, want: tuple[str, ...]):
+        super().__init__(convert_charrefs=True)
+        self.want = want
+        self.root, self.depth = "", 0
+        self.href, self.words = "", []
+        self.out: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if not self.depth:
+            if tag not in _VOID and _matches(self.want, (a.get("class") or "").split(), a.get("id") or ""):
+                self.root, self.depth = tag, 1
+            return
+        if tag == self.root:
+            self.depth += 1
+        if tag == "a" and a.get("href"):
+            self.href, self.words = a["href"], []
+
+    def handle_endtag(self, tag):
+        if not self.depth:
+            return
+        if tag == "a" and self.href:
+            words = _tidy("".join(self.words)).replace("\n", " ")
+            if words:
+                self.out.append((self.href, words))
+            self.href = ""
+        if tag == self.root:
+            self.depth -= 1
+
+    def handle_data(self, data):
+        if self.depth and self.href:
+            self.words.append(data)
+
+
+def contents(url: str, html: str, want: tuple[str, ...]) -> list[str]:
+    """The act's table of contents, one line per entry: the heading and the address of its page on the same site."""
+    if not want:
+        return []
+    links = _Links(want)
+    links.feed(html)
+    lines = []
+    for href, words in links.out:
+        full = urljoin(url, href)
+        if _host(full) == _host(url):
+            lines.append(f"{words} — {full}")
+    return lines
+
+
 def _tidy(text: str) -> str:
     text = re.sub(r"[ \t\xa0  ]+", " ", text)
     return re.sub(r"\s*\n\s*", "\n", text).strip()
@@ -157,6 +229,9 @@ def extract(url: str, html: str, fetched_at: str) -> Page:
         at = text.find(marker)
         if at > 0:
             text = text[:at].strip()
+    toc = contents(url, html, rule.toc)
+    if toc:                             # a whole act's page: the model finds an article here, or sees there is none
+        text = (text + "\n\n" if text else "") + "ОГЛАВЛЕНИЕ:\n" + "\n".join(toc)
     head = grab(html, rule.title)
     notice = grab(html, rule.notice)
     where = head + "\n" + page_title
@@ -230,6 +305,38 @@ class Sources:
             db.execute("INSERT OR REPLACE INTO pages VALUES (?,?,?)",
                        (url, page.fetched_at, json.dumps(asdict(page), ensure_ascii=False)))
         return page
+
+    def find_article(self, act: str, article: str) -> tuple[str, list[Page]]:
+        """Where an article of a known act lives, or the plain fact that the act has no such article.
+
+        Returns the text for the model and the contents pages it was read from, so that a citation of
+        the contents itself («за статьёй 619 идёт 620») can pass the quote check.
+        """
+        key = next((k for k in ACTS if k.casefold() == (act or "").strip().casefold()), None)
+        number = (article or "").strip().rstrip(".")
+        if key is None:
+            return f"ОШИБКА: акта «{act}» в списке нет. Есть: {', '.join(ACTS)}. Для остального используй поиск.", []
+        if not re.fullmatch(r"\d+(?:\.\d+)*(?:-\d+)?", number):
+            return f"ОШИБКА: «{article}» не похоже на номер статьи. Пример: 617 или 392.3.", []
+        name, parts = ACTS[key]
+        opened: list[Page] = []
+        base = re.match(r"\d+", number).group(0)
+        near: list[str] = []
+        for doc in parts:
+            try:
+                page = self.open(ACT_ROOT.format(doc))
+            except SourceError as e:
+                return f"ОШИБКА: оглавление акта «{name}» открыть не удалось ({e}). Попробуй поиск.", opened
+            opened.append(page)
+            lines = [ln for ln in page.text.split("\n") if " — https://" in ln]
+            hit = [ln for ln in lines if re.match(rf"Статья {re.escape(number)}\.?\s", ln)]
+            if hit:
+                return f"{name}: {hit[0]}\nОглавление: {page.url}", opened
+            near += [ln for ln in lines if re.match(rf"Статья {base}(?:\.\d+)*\.?\s", ln)]
+        text = f"В оглавлении акта «{name}» статьи {number} нет."
+        if near:
+            text += " Есть: " + "; ".join(near[:4])
+        return text + "\nОглавление: " + "; ".join(p.url for p in opened), opened
 
     def stored(self, url: str) -> Page | None:
         with self._db() as db:
