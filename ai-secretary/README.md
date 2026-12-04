@@ -14,6 +14,8 @@ Built on Hermes Agent (pinned v2026.9.24) with a model reached through OpenRoute
 
 **Creative sessions:** [docs/CREATIVE.md](docs/CREATIVE.md): ideas and worked-out texts written by a second, stronger model.
 
+**Legal support (step 0, the skill is not built yet):** [docs/LEGAL.md](docs/LEGAL.md): the checks that are run on the VM before the build.
+
 **Skills:** [docs/SKILLS.md](docs/SKILLS.md) explains how to write a skill, change one, or bring one over from another Hermes.
 
 **YCLIENTS without the API:** two stand-ins. [docs/DAILY_FEED.md](docs/DAILY_FEED.md): the franchise's own bot posts a daily result in Telegram and the assistant stores it. [docs/YCLIENTS_BROWSER.md](docs/YCLIENTS_BROWSER.md): an outside collector hands over weekly and monthly totals as files.

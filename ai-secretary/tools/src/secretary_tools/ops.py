@@ -8,6 +8,7 @@
   secretary-ops fixture-check          acceptance 5: compare a computed monthly report to a CSV
   secretary-ops pii-scan <dir>         acceptance 6: search run traces for phone numbers / names
   secretary-ops competitors-probe      test tour: what each map service really returns for one address
+  secretary-ops legal-probe <check>    legal step 0: sources | search | page (docs/LEGAL.md)
   secretary-ops stats                  task-store success measures
 
 Run as root (`docker compose exec` does), these commands first switch to the user
@@ -256,6 +257,35 @@ def cmd_competitors_probe(cfg, a):
         print(f"\nshown: {len(r['competitors'])} of {r['found']} · with a rating: {rated}")
 
 
+def cmd_legal_probe(cfg, a):
+    """Legal step 0: the three checks that need no Telegram. The other three are in docs/LEGAL.md."""
+    from .legal import probe
+    try:
+        if a.what == "sources":
+            if a.url:           # pages the operator named, each with the words that must be on it
+                words = (a.expect or []) + [""] * len(a.url)
+                rows = [probe.check_source(probe.Target("?", re.sub(r"^https?://([^/]+).*", r"\1", u), u, w))
+                        for u, w in zip(a.url, words)]
+                print(probe.format_sources(rows, summary=False))
+            else:
+                print(probe.format_sources(probe.check_sources()))
+        elif a.what == "search":
+            print(probe.format_search(probe.check_search(cfg, a.engine)))
+        else:
+            if not a.file:
+                sys.exit("give --file <path of a photo or a PDF inside the container>")
+            r = probe.check_page(cfg, Path(a.file), a.expect)
+            if not r["ok"]:
+                sys.exit(f"NOT READ: HTTP {r['status']}: {r.get('error', 'the model returned no text')}")
+            print(f"file kind: {r['kind']} · characters read: {r['chars']} · prompt tokens: {r['prompt_tokens']} "
+                  f"· cost: {r['cost_usd']}")
+            for word, found in r["found"].items():
+                print(f"   {'found  ' if found else 'MISSING'} {word}")
+            print("\n== what the model read ==\n" + r["text"])
+    except probe.ProbeError as e:
+        sys.exit(str(e))
+
+
 def cmd_stats(cfg, a):
     from .tasks.store import TaskStore
     wb = open_workbook(cfg.sheet_id, cfg.google_key_path) if cfg.sheet_id else None
@@ -273,13 +303,17 @@ def main() -> None:
     p = sub.add_parser("fixture-check"); p.add_argument("--month", required=True); p.add_argument("--csv", required=True)
     p = sub.add_parser("pii-scan"); p.add_argument("dir"); p.add_argument("--names")
     p = sub.add_parser("competitors-probe"); p.add_argument("--where"); p.add_argument("--radius", type=int, default=1000)
+    p = sub.add_parser("legal-probe"); p.add_argument("what", choices=["sources", "search", "page"])
+    p.add_argument("--url", action="append"); p.add_argument("--expect", action="append")
+    p.add_argument("--engine", default="auto"); p.add_argument("--file")
     p = sub.add_parser("stats"); p.add_argument("--days", type=int, default=30)
     a = ap.parse_args()
     cfg = load_config()
     drop_privileges(cfg.data_dir)
     {"init-sheet": cmd_init_sheet, "sheet-test": cmd_sheet_test, "yclients-check": cmd_yclients_check,
      "finance-refused": cmd_finance_refused, "import-check": cmd_import_check, "fixture-check": cmd_fixture_check,
-     "pii-scan": cmd_pii_scan, "competitors-probe": cmd_competitors_probe, "stats": cmd_stats}[a.cmd](cfg, a)
+     "pii-scan": cmd_pii_scan, "competitors-probe": cmd_competitors_probe, "legal-probe": cmd_legal_probe,
+     "stats": cmd_stats}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

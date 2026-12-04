@@ -43,6 +43,11 @@ creative:
   max_tokens: 3000
   daily_limit: 40                    # calls a day; one full session is three calls
 
+# Legal support (docs/LEGAL.md). Step 0: only the checks on the VM use these.
+legal:
+  writer_model: anthropic/claude-fable-5.2   # the model that researches and writes
+  extra_sites: []                            # sites allowed on top of the built-in list
+
 reports:
   return_window_months: 2      # Y6: return rate over two months
   other_window_months: 1       # other metrics over the last month

@@ -20,7 +20,7 @@ COPY tools /opt/secretary/tools
 RUN /opt/hermes/.venv/bin/python -m venv /opt/secretary/venv \
     && /opt/secretary/venv/bin/python -m pip install --no-cache-dir --upgrade pip \
     && /opt/secretary/venv/bin/python -m pip install --no-cache-dir /opt/secretary/tools \
-    && for b in secretary-tasks-mcp secretary-reports-mcp secretary-creative-mcp secretary-competitors-mcp secretary-glossary-fix secretary-ops; do \
+    && for b in secretary-tasks-mcp secretary-reports-mcp secretary-creative-mcp secretary-competitors-mcp secretary-legal-mcp secretary-glossary-fix secretary-ops; do \
          ln -sf /opt/secretary/venv/bin/$b /usr/local/bin/$b; done
 
 # Profile files (persona, config, skills, schedules), examples, scripts, STT wrapper

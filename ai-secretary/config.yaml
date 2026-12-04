@@ -30,7 +30,7 @@ agent:
 # the subagent tasks, reports and web together. See skills-p1/README.md before
 # turning research on.
 platform_toolsets:
-  telegram: [mcp-tasks, mcp-booking_reports, mcp-creative, memory, skills, cronjob]
+  telegram: [mcp-tasks, mcp-booking_reports, mcp-creative, mcp-legal, memory, skills, cronjob]
   cron: [mcp-tasks, mcp-booking_reports, memory, skills]
 
 delegation:
@@ -78,6 +78,16 @@ mcp_servers:
       SECRETARY_CONFIG: "${SECRETARY_CONFIG}"
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY}"
     timeout: 240
+
+  # Legal support (docs/LEGAL.md). Step 0: three operator check tools and nothing else yet.
+  # This server holds only the model key and the settings; it cannot read tasks or reports.
+  legal:
+    command: /usr/local/bin/secretary-legal-mcp
+    env:
+      SECRETARY_CONFIG: "${SECRETARY_CONFIG}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY}"
+      HERMES_HOME: "${HERMES_HOME}"
+    timeout: 1200                   # seconds one tool call may run; a legal document can take ten minutes and more
 
 # --- voice -----------------------------------------------------------------
 # GigaAM-v3 through transcribe.cpp, run locally; command set in .env as

@@ -80,6 +80,13 @@ class CreativeSettings:
 
 
 @dataclass
+class LegalSettings:
+    """Legal support (legal/). Step 0 uses the writer model and the site list."""
+    writer_model: str = "anthropic/claude-fable-5.2"       # researches and writes; any OpenRouter model ID
+    extra_sites: list[str] = field(default_factory=list)   # allowed on top of the built-in list (legal/probe.py)
+
+
+@dataclass
 class ClientConfig:
     client_name: str = "client"
     timezone: str = "Europe/Moscow"
@@ -94,6 +101,7 @@ class ClientConfig:
     reports: ReportSettings = field(default_factory=ReportSettings)
     creative: CreativeSettings = field(default_factory=CreativeSettings)
     competitors: CompetitorSettings = field(default_factory=CompetitorSettings)
+    legal: LegalSettings = field(default_factory=LegalSettings)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -149,6 +157,9 @@ def load_config(path: str | os.PathLike | None = None) -> ClientConfig:
         temperature={**CreativeSettings().temperature,
                      **{k: float(v) for k, v in (cr.get("temperature") or {}).items() if k in ("options", "develop", "critique")}},
         max_tokens=int(cr.get("max_tokens", 3000)), daily_limit=int(cr.get("daily_limit", 40)))
+    lg = raw.get("legal", {}) or {}
+    cfg.legal = LegalSettings(writer_model=str(lg.get("writer_model", LegalSettings.writer_model)),
+                              extra_sites=[str(x) for x in (lg.get("extra_sites") or [])])
     r = raw.get("reports", {}) or {}
     cfg.reports = ReportSettings(**{k: v for k, v in r.items() if k in ReportSettings.__dataclass_fields__})
 
