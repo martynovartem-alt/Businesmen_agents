@@ -88,7 +88,52 @@ Before writing, the tool also hides phone numbers, e-mails, passport, SNILS, car
 | `card_correct(card, fact_id, said, new_fact)` | Strikes a fact through and adds what is true now |
 | `card_describe(card, said, …)` | Changes the one-line description, adds another name, or renames the card (links follow) |
 
+| `card_questions(said)` | Up to three questions that wait for the owner, when he asks for them or agrees to hear them |
+| `card_answer(question_id, verdict, said)` | Keeps his answer; on «yes» writes the facts the question was holding back |
+
 The skill is `skills/knowledge-cards/SKILL.md`. Scheduled runs do not get these tools.
+
+## Questions the assistant asks the owner
+
+Some things cannot be settled from his words: who a person is, or whether two messages are about the
+same matter. They are not guessed. The operator queues them as questions, and the assistant asks them
+in the owner's chat.
+
+- The owner starts it: «давай вопросы». The assistant asks three at a time and goes on only if he agrees.
+- Once a day, after it has written a fact for him, the assistant may offer in one line: «Есть несколько
+  коротких вопросов по карточкам. Задать сейчас?» It never brings the questions up otherwise.
+- A question can hold facts back until he confirms («это про теннисный клуб?»). On «да» the code writes
+  those facts itself, dated by the day he first said them, with his confirming words as the source.
+- An open question («Кто такой …?») is answered in his words; the assistant then updates the card as usual.
+- «Потом» keeps a question waiting. «Не спрашивай» closes it.
+- Answers from your own chat are not kept, like any other write.
+
+```bash
+# on the Mac: copy the questions file to the VM (it is private: keep it out of the repository)
+multipass transfer ~/Desktop/Work_Home/Businesmen_agents/benchmark/starter_questions.json secretary:/home/ubuntu/starter_questions.json
+# on the VM, in the ai-secretary folder: hand the file to the container
+docker compose exec -T secretary sh -c 'cat > /tmp/starter_questions.json' < ~/starter_questions.json
+# see the questions without queueing them
+docker compose exec secretary secretary-ops cards-ask --file /tmp/starter_questions.json --dry-run
+# queue them (running it twice is safe)
+docker compose exec secretary secretary-ops cards-ask --file /tmp/starter_questions.json
+# later: every question, its state and what the owner answered, in his words
+docker compose exec secretary secretary-ops cards-questions
+# remove the copy from the VM's home folder
+rm ~/starter_questions.json
+```
+
+The file format:
+
+```json
+{"questions": [
+  {"text": "Кто такой Марат? Одной строкой.", "card": "Марат"},
+  {"text": "Поставка, про которую ты писал 28 ноября, это для склада на Садовой?", "card": "Склад на Садовой",
+   "on_yes": [{"card": "Склад на Садовой", "kind": "matter", "about": "склад на Садовой",
+               "date": "2026-11-28", "text": "поставка стеллажей: 12 штук", "links": ["Марат"]}]}]}
+```
+
+Load the cards before the questions when a prepared fact links to a card from the cards file.
 
 ## Settings
 
@@ -182,6 +227,7 @@ After the test, `secretary-ops cards` must show no card from your test messages.
 - A voice note is matched by its transcript. If the transcript garbles a phrase, the assistant has to
   quote the garbled text, and the card keeps it under the fact.
 - Search is by word stems, not by meaning: «аренда» finds «арендой», not «помещение».
+- The assistant asks the queued questions only when the owner starts it or agrees. If he never does, they wait.
 - Contract cards with fixed fields and reminders from their dates are planned and not built.
 - The vault lives on the server and is covered by `scripts/backup.sh`. Reading it in Obsidian on
   another machine needs a copy step, described separately once it is tested.

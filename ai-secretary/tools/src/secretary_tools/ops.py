@@ -15,6 +15,8 @@
   secretary-ops cards                  knowledge cards: one line per card; --show "Name" prints one card
   secretary-ops cards-check            knowledge cards: is the folder readable, is the owner known, can writes work
   secretary-ops cards-import           knowledge cards: load cards the operator reviewed (--file, --dry-run)
+  secretary-ops cards-ask              knowledge cards: queue questions the assistant will ask the owner (--file, --dry-run)
+  secretary-ops cards-questions        knowledge cards: the questions and what the owner answered
   secretary-ops stats                  task-store success measures
 
 Run as root (`docker compose exec` does), these commands first switch to the user
@@ -475,6 +477,39 @@ def cmd_cards_import(cfg, a):
         print(f"cards created: {made}, facts added: {added}, skipped: {skipped}")
 
 
+def cmd_cards_ask(cfg, a):
+    """Queue questions for the owner from a JSON file. A question already queued or answered is not added again."""
+    from .cards.questions import Questions
+    from .cards.store import CardError, Vault
+    data = json.loads(Path(a.file).read_text(encoding="utf-8"))
+    q = Questions(cfg, Vault(cfg))
+    added = 0
+    for item in data.get("questions", []):
+        if a.dry_run:
+            print(f"- {item['text']}" + (f"   [on yes: {len(item['on_yes'])} prepared facts]" if item.get("on_yes") else ""))
+            continue
+        try:
+            added += q.add(item["text"], item.get("card", ""), item.get("on_yes")) is not None
+        except CardError as e:
+            print(f"SKIPPED {item.get('text', '')[:60]!r}: {e}")
+    if not a.dry_run:
+        print(f"questions added: {added}; waiting for the owner now: {q.open_count()}")
+
+
+def cmd_cards_questions(cfg, a):
+    """Every question, its state and the owner's answer in his own words."""
+    from .cards.questions import Questions
+    from .cards.store import Vault
+    rows = Questions(cfg, Vault(cfg)).all()
+    if not rows:
+        print("no questions queued")
+    for r in rows:
+        state = r["status"] if r["status"] != "open" else ("asked, no answer yet" if r["asked_at"] else "not asked yet")
+        print(f"{r['id']:>3} [{state}] {r['text']}")
+        if r["answer"]:
+            print(f"      {r['answered_at']} {r['verdict']}: «{r['answer']}»")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="secretary-ops")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -497,6 +532,8 @@ def main() -> None:
     p = sub.add_parser("cards"); p.add_argument("--show")
     sub.add_parser("cards-check")
     p = sub.add_parser("cards-import"); p.add_argument("--file", required=True); p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("cards-ask"); p.add_argument("--file", required=True); p.add_argument("--dry-run", action="store_true")
+    sub.add_parser("cards-questions")
     p = sub.add_parser("stats"); p.add_argument("--days", type=int, default=30)
     a = ap.parse_args()
     cfg = load_config()
@@ -506,6 +543,7 @@ def main() -> None:
      "pii-scan": cmd_pii_scan, "competitors-probe": cmd_competitors_probe, "legal-probe": cmd_legal_probe,
      "legal-spend": cmd_legal_spend, "legal-jobs": cmd_legal_jobs, "legal-replay": cmd_legal_replay,
      "cards": cmd_cards, "cards-check": cmd_cards_check, "cards-import": cmd_cards_import,
+     "cards-ask": cmd_cards_ask, "cards-questions": cmd_cards_questions,
      "stats": cmd_stats}[a.cmd](cfg, a)
 
 

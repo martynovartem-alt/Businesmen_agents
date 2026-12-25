@@ -294,3 +294,106 @@ def test_cards_check_names_what_is_missing(chats, cfg, capsys, monkeypatch):
     ops.cmd_cards_check(cfg, argparse.Namespace())
     out = capsys.readouterr().out
     assert "RESULT: facts the owner states can be written" in out and OWNER not in out
+
+
+# ------------------------------------------------------------------ questions that wait for the owner
+@pytest.fixture
+def asking(tools):
+    say, vault = tools
+    q = server.questions()
+    q.add("Кто такой Марат? Одной строкой.", "Марат")
+    q.add("Кто такой Костя?", "Костя")
+    q.add("Поставка, про которую ты писал 28 ноября, это для склада на Садовой?", "Склад на Садовой", on_yes=[
+        {"card": "Склад на Садовой", "kind": "matter", "about": "склад на Садовой", "date": "2026-11-28",
+         "text": "поставка стеллажей: 12 штук, привезут до конца месяца", "links": ["Марат"]}])
+    q.add("Как называется клуб партнёра?", "Теннисный клуб")
+    return say, vault, q
+
+
+def test_questions_come_three_at_a_time_and_only_the_owner_moves_the_line(asking):
+    say, vault, q = asking
+    assert q.add("Кто такой Костя?") is None and q.open_count() == 4          # the same question is not queued twice
+    say("s-op", "давай вопросы")
+    out = server.card_questions("давай вопросы")
+    assert out["test_chat"] and [x["question_id"] for x in out["questions"]] == [1, 2, 3] and out["left_after_these"] == 1
+    assert all(r["asked_at"] is None for r in q.all())                         # a test chat does not mark them asked
+    say("s-owner", "ну давай вопросы")
+    out = server.card_questions("давай вопросы")
+    assert "test_chat" not in out and [x["question"] for x in out["questions"]][0] == "Кто такой Марат? Одной строкой."
+    assert [bool(r["asked_at"]) for r in q.all()] == [True, True, True, False]
+
+
+def test_yes_writes_the_facts_that_were_held_back(asking, cfg):
+    say, vault, q = asking
+    vault.add_fact("Марат", "партнёр", SRC, kind="person", description="партнёр")
+    say("s-owner", "да, это для склада на Садовой")
+    out = server.card_answer(3, "yes", "да, это для склада на Садовой")
+    assert out["ok"] and out["left"] == 3
+    assert out["text"] == "Записал: «Склад на Садовой» — поставка стеллажей: 12 штук, привезут до конца месяца"
+    text = (vault.root / "Дела" / "Склад на Садовой.md").read_text(encoding="utf-8")
+    assert "- 28.11.2026 · поставка стеллажей: 12 штук, привезут до конца месяца · [[Марат]] ^f1" in text
+    assert "подтвердил 01.12.2026: «да, это для склада на Садовой»" in text
+    assert server.card_answer(3, "yes", "да, это для склада на Садовой")["ok"] is False        # already closed
+
+
+def test_no_later_drop_and_an_open_answer(asking):
+    say, vault, q = asking
+    say("s-owner", "Марат это мой партнёр по складу. Про Костю потом. Про поставку нет, это другое. Клуб не важно как называется")
+    out = server.card_answer(1, "answered", "Марат это мой партнёр по складу")
+    assert out["ok"] and out["text"] == "" and out["written"] == []
+    assert server.card_answer(2, "later", "Про Костю потом")["text"] == "Хорошо, спрошу в другой раз."
+    out = server.card_answer(3, "no", "Про поставку нет, это другое")
+    assert out["text"] == "Понял, нет. Не записываю." and not (vault.root / "Дела" / "Склад на Садовой.md").exists()
+    assert server.card_answer(4, "drop", "Клуб не важно как называется")["left"] == 1
+    rows = {r["id"]: r for r in q.all()}
+    assert (rows[1]["status"], rows[1]["answer"]) == ("answered", "Марат это мой партнёр по складу")
+    assert (rows[2]["status"], rows[3]["verdict"], rows[4]["status"]) == ("open", "no", "dropped")
+    assert [x["question_id"] for x in q.next(False)] == [2]                     # only the «later» one is left
+    assert server.card_answer(9, "yes", "Про Костю потом")["ok"] is False
+
+
+def test_answers_from_a_test_chat_are_not_kept(asking):
+    say, vault, q = asking
+    say("s-op", "да, это для склада")
+    out = server.card_answer(3, "yes", "да, это для склада")
+    assert out["test_chat"] and out["written"] is False
+    assert q.open_count() == 4 and not (vault.root / "Дела" / "Склад на Садовой.md").exists()
+
+
+def test_the_offer_comes_once_a_day_after_a_write_from_the_owner(asking, cfg):
+    say, vault, q = asking
+    say("s-owner", "Лена теперь ведёт график, она администратор")
+    out = server.card_add_fact("Лена", "ведёт график", "Лена теперь ведёт график", kind="person", about="администратор")
+    assert out["questions_waiting"] == 4 and "Задать сейчас" in out["offer"]
+    say("s-owner", "Лена уходит в отпуск с пятого")
+    assert "offer" not in server.card_add_fact("Лена", "уходит в отпуск с пятого", "Лена уходит в отпуск с пятого")
+    cfg.set(2026, 12, 2, 9, 0)
+    say("s-owner", "Лена вернётся двадцатого")
+    assert "offer" in server.card_add_fact("Лена", "вернётся двадцатого", "Лена вернётся двадцатого")
+    assert q.drop_all() == 4
+    cfg.set(2026, 12, 3, 9, 0)
+    say("s-owner", "Лена теперь старший администратор")
+    assert "offer" not in server.card_add_fact("Лена", "стала старшим администратором", "Лена теперь старший администратор")
+
+
+def test_operator_queues_questions_and_reads_the_answers(tools, cfg, tmp_path, capsys):
+    import argparse, json
+    from secretary_tools import ops
+    say, vault = tools
+    f = tmp_path / "q.json"
+    f.write_text(json.dumps({"questions": [
+        {"text": "Кто такой Марат?", "card": "Марат"},
+        {"text": "Это про склад?", "on_yes": [{"card": "Склад", "kind": "matter", "about": "склад", "date": "2026-11-28", "text": "поставка 12 стеллажей"}]},
+        {"text": "плохой", "on_yes": [{"card": "", "text": ""}]}]}, ensure_ascii=False), encoding="utf-8")
+    ops.cmd_cards_ask(cfg, argparse.Namespace(file=str(f), dry_run=True))
+    assert "[on yes: 1 prepared facts]" in capsys.readouterr().out
+    ops.cmd_cards_ask(cfg, argparse.Namespace(file=str(f), dry_run=False))
+    ops.cmd_cards_ask(cfg, argparse.Namespace(file=str(f), dry_run=False))             # twice: nothing doubles
+    out = capsys.readouterr().out
+    assert "questions added: 2; waiting for the owner now: 2" in out and "questions added: 0; waiting for the owner now: 2" in out
+    assert out.count("SKIPPED") == 2
+    say("s-owner", "да, про склад")
+    assert server.card_answer(2, "yes", "да, про склад")["ok"]
+    ops.cmd_cards_questions(cfg, argparse.Namespace())
+    out = capsys.readouterr().out
+    assert "[not asked yet] Кто такой Марат?" in out and "yes: «да, про склад»" in out
