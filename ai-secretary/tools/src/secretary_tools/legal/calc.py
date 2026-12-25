@@ -6,7 +6,9 @@ Money is counted in decimal, so 0.1 % of 157 340 ₽ is exact.
 """
 from __future__ import annotations
 
+import ast
 import calendar
+import re
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -38,6 +40,48 @@ def fmt(value: Decimal) -> str:
         return f"{int(q):,}".replace(",", " ")
     whole, frac = f"{q:,.2f}".split(".")
     return whole.replace(",", " ") + "," + frac
+
+
+def evaluate(expr: str) -> Decimal:
+    """A plain arithmetic line as the owner would say it: «15 × 12 × 2 000 × 70% × 40%», «(69 500 + 64 500) / 50».
+
+    Only numbers, + − × / and brackets. A percent sign means a hundredth: 40% is 0.4.
+    """
+    s = (expr or "").strip()
+    if not s or len(s) > 300:
+        raise CalcError("the expression is empty or too long")
+    s = s.replace("−", "-").replace("–", "-").replace("—", "-").replace("÷", "/").replace(":", "/").replace("×", "*")
+    s = re.sub(r"(?<=[\d)%])\s*[xхXХ]\s*(?=[\d(])", "*", s)          # «12 х 2000», Latin or Cyrillic
+    s = re.sub(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))", "", s)       # «2 000» -> 2000
+    s = re.sub(r"(?<=\d),(?=\d)", ".", s)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", s)
+    if not re.fullmatch(r"[\d.+\-*/() ]+", s):
+        raise CalcError(f"«{expr}» has something other than numbers, + − × / and brackets")
+    try:
+        tree = ast.parse(s, mode="eval")
+    except SyntaxError:
+        raise CalcError(f"«{expr}» cannot be read as arithmetic") from None
+
+    def walk(node) -> Decimal:
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return Decimal(str(node.value))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            return -walk(node.operand) if isinstance(node.op, ast.USub) else walk(node.operand)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            x, y = walk(node.left), walk(node.right)
+            if isinstance(node.op, ast.Add):
+                return x + y
+            if isinstance(node.op, ast.Sub):
+                return x - y
+            if isinstance(node.op, ast.Mult):
+                return x * y
+            if y == 0:
+                raise CalcError("division by zero")
+            return x / y
+        raise CalcError(f"«{expr}» cannot be read as arithmetic")
+    return walk(tree)
 
 
 def calc(op: str, a=None, b=None, values=None, start=None, end=None, days=None, months=None) -> str:

@@ -40,6 +40,7 @@ delegation:
   max_iterations: 40
 
 cron:
+  wrap_response: false              # no English "Cronjob Response: … To stop or manage this job…" frame around scheduled messages
   allow_agent_scheduling: false     # scheduled runs cannot create more jobs (chat still can, for S9)
   # model: "~anthropic/claude-sonnet-latest"   # uncomment to run scheduled jobs (digest, reports) on a stronger model
 

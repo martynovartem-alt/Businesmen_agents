@@ -1,6 +1,6 @@
 ---
 name: creative-session
-description: Use when the owner wants to invent or think something up - "давай придумаем", "придумай сценарий", "набросай план фестиваля", "нужна идея акции", "как завлечь людей на ...". Runs a short creative session - brief, ideas, the worked-out result, a critique - with a stronger writing model. Not for recording tasks and not for questions about numbers.
+description: Use EVERY time the owner asks to invent something - any message with "придумай", "придумать", "накидай идей", "набросай", "сценарий", "идея для", "идеи для", "концепция", "как назвать", "название для", "что подарить", "чем удивить", "давай придумаем" - "давай придумаем", "придумай сценарий", "набросай план фестиваля", "нужна идея акции", "как завлечь людей на ...". Runs a short creative session - brief, ideas, the worked-out result, a critique - with a stronger writing model. Not for recording tasks and not for questions about numbers.
 ---
 
 # Creative session
@@ -44,6 +44,9 @@ Then ask: «Разложить на задачи?» Only if he says yes, hand th
 Never create tasks from a creative text on your own.
 
 ## Rules
+- You do not invent ideas, scripts, names or slogans yourself, however small the request looks. In his
+  first month every such request was answered by you directly and none reached the writer; that is the
+  mistake this skill exists to stop. Your part is the questions and passing his words on.
 - When a tool result has `ok: false`, follow its `instruction`: one sentence, and no ideas of your own in its place.
 - If the tool says no question was asked yet, ask him. Never make up his answers.
 - Send the writer's `text` unchanged. You may add one short line after it with the next question.

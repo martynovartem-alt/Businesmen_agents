@@ -47,7 +47,7 @@ def test_one_message_seven_tasks(store, wb):
 
 def test_bad_date_is_an_error_not_today(store):
     with pytest.raises(TaskError, match="cannot read date"):
-        store.add_tasks([{"text": "хорошая"}, {"text": "плохая", "due_date": "в пятницу"}])
+        store.add_tasks([{"text": "хорошая"}, {"text": "плохая", "due_date": "как-нибудь потом"}])
     assert store.all_local() == []  # nothing half-saved
 
 

@@ -111,4 +111,4 @@ def test_creative_server_has_one_tool(monkeypatch, tmp_path):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     import asyncio
     from secretary_tools.creative.server import mcp
-    assert [t.name for t in asyncio.run(mcp.list_tools())] == ["creative_draft"]
+    assert [t.name for t in asyncio.run(mcp.list_tools())] == ["creative_draft", "write_text", "style_remember", "style_show"]

@@ -28,6 +28,7 @@ from typing import Any, Iterable
 
 from ..config import ClientConfig
 from ..sheets import IDEAS_TAB, TASKS_TAB, Workbook, parse_date, parse_datetime, text
+from .dates import month_day, resolve_day
 from .model import CLOSED_STATUSES, OPEN_STATUSES, STATUSES, Task
 
 log = logging.getLogger(__name__)
@@ -51,7 +52,15 @@ CREATE TABLE IF NOT EXISTS ideas (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, idea TEXT, findings TEXT, next_steps TEXT,
   sheet_written INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS notes (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, text TEXT, topic TEXT
+);
+CREATE TABLE IF NOT EXISTS repeats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT, text TEXT, person TEXT, due_time TEXT,
+  every TEXT, day INTEGER, next TEXT, active INTEGER DEFAULT 1
+);
 """
+REPEAT_AHEAD_DAYS = 35      # a repeating task exists as an ordinary task this far ahead, so «что на 23-е» shows it
 
 _SAME_TASK_TOLERANCE = timedelta(seconds=90)
 
@@ -268,9 +277,10 @@ class TaskStore:
         # inventing "today" made the next morning say his deadline had passed.
         due = None if status == "waiting" else today
         if raw_due not in (None, ""):
-            due = parse_date(raw_due)
-            if due is None:
-                raise TaskError(f"cannot read date {raw_due!r}; use YYYY-MM-DD")
+            try:
+                due = resolve_day(raw_due, today)       # «завтра», «пятница», «+3» are resolved here, not by the model
+            except ValueError as e:
+                raise TaskError(str(e)) from None
         return {"text": txt, "status": status, "due": due, "due_time": _norm_time(it.get("due_time")),
                 "person": (str(it.get("person") or "").strip() or None)}
 
@@ -314,9 +324,10 @@ class TaskStore:
             if corrected:
                 t.corrected = True
             if due_date is not None:
-                new_due = parse_date(due_date)
-                if new_due is None:
-                    raise TaskError(f"cannot read date {due_date!r}; use YYYY-MM-DD")
+                try:
+                    new_due = resolve_day(due_date, today)
+                except ValueError as e:
+                    raise TaskError(str(e)) from None
                 if t.due_date and new_due > t.due_date and not corrected:
                     t.moves += 1
                     if t.status == "open":
@@ -394,8 +405,9 @@ class TaskStore:
     def find(self, query: str = "", statuses: list[str] | None = None,
              due_from: str | None = None, due_to: str | None = None, limit: int = 30) -> list[Task]:
         self.sync()
+        self.materialise_repeats()
         q = query.lower().strip()
-        dfrom, dto = parse_date(due_from), parse_date(due_to)
+        dfrom, dto = resolve_day(due_from, self._today()), resolve_day(due_to, self._today())
         out = []
         for t in self.all_local():
             if statuses and t.status not in statuses:
@@ -418,6 +430,7 @@ class TaskStore:
         else:
             auto = []
             self.sync()
+        self.materialise_repeats()
         tasks = self.all_local()
         due = [t for t in tasks if t.status in OPEN_STATUSES and t.due_date == day]
         timed = sorted([t for t in due if t.due_time], key=lambda t: t.due_time)
@@ -528,6 +541,68 @@ class TaskStore:
         }
 
     # ------------------------------------------------------------------ idea notes (S16)
+    # ------------------------------------------------------------------ notes
+    def save_note(self, text: str, topic: str = "") -> dict:
+        """A fact to keep, not a thing to do: it never shows in a plan and never rolls over."""
+        text = (text or "").strip()
+        if not text:
+            raise TaskError("note text is empty")
+        cur = self._db.execute("INSERT INTO notes(ts, text, topic) VALUES (?,?,?)",
+                               (self._now().strftime("%Y-%m-%d %H:%M"), text, (topic or "").strip()))
+        return {"n": cur.lastrowid, "text": text, "topic": (topic or "").strip()}
+
+    def find_notes(self, query: str = "", limit: int = 20) -> list[dict]:
+        words = [w for w in (query or "").lower().split() if len(w) > 2]
+        out = []
+        for r in self._db.execute("SELECT seq, ts, text, topic FROM notes ORDER BY seq DESC"):
+            hay = (r["text"] + " " + (r["topic"] or "")).lower()
+            if all(w[:5] in hay for w in words):        # by word stems: «покерный клуб» finds «покерном клубе»
+                out.append({"n": r["seq"], "saved": r["ts"], "text": r["text"], "topic": r["topic"] or ""})
+            if len(out) >= limit:
+                break
+        return out
+
+    # ------------------------------------------------------------------ repeats
+    def add_repeat(self, text: str, every: str, day: int, due_time: str | None = None, person: str | None = None) -> dict:
+        text = (text or "").strip()
+        if not text:
+            raise TaskError("task text is empty")
+        if every not in ("month", "week"):
+            raise TaskError("every must be 'month' or 'week'")
+        if (every == "month" and not 1 <= int(day) <= 31) or (every == "week" and not 0 <= int(day) <= 6):
+            raise TaskError("day: 1-31 for a month, 0 (Monday) to 6 (Sunday) for a week")
+        first = _next_occurrence(every, int(day), self._today() - timedelta(days=1))    # today counts
+        cur = self._db.execute(
+            "INSERT INTO repeats(created, text, person, due_time, every, day, next) VALUES (?,?,?,?,?,?,?)",
+            (self._now().strftime("%Y-%m-%d %H:%M"), text, (person or "").strip() or None, _norm_time(due_time),
+             every, int(day), first.isoformat()))
+        self.materialise_repeats()
+        return next(r for r in self.list_repeats() if r["repeat_id"] == cur.lastrowid)
+
+    def list_repeats(self) -> list[dict]:
+        return [{"repeat_id": r["id"], "text": r["text"], "person": r["person"], "due_time": r["due_time"],
+                 "every": r["every"], "day": r["day"], "next_not_yet_created": r["next"]}
+                for r in self._db.execute("SELECT * FROM repeats WHERE active=1 ORDER BY id")]
+
+    def stop_repeat(self, repeat_id: int) -> bool:
+        return self._db.execute("UPDATE repeats SET active=0 WHERE id=? AND active=1", (int(repeat_id),)).rowcount == 1
+
+    def materialise_repeats(self) -> int:
+        """Create the ordinary tasks of every repeating one, up to five weeks ahead. Safe to call often."""
+        horizon, made = self._today() + timedelta(days=REPEAT_AHEAD_DAYS), 0
+        for r in self._db.execute("SELECT * FROM repeats WHERE active=1").fetchall():
+            nxt = parse_date(r["next"])
+            while nxt and nxt <= horizon:
+                following = _next_occurrence(r["every"], r["day"], nxt)
+                # the pointer moves first: a crash between the two writes loses one occurrence, never doubles it
+                self._db.execute("UPDATE repeats SET next=? WHERE id=?", (following.isoformat(), r["id"]))
+                if nxt >= self._today():
+                    self.add_tasks([{"text": r["text"], "due_date": nxt.isoformat(), "due_time": r["due_time"],
+                                     "person": r["person"]}], source="text", source_message=f"repeat {r['id']}")
+                    made += 1
+                nxt = following
+        return made
+
     def save_idea(self, idea: str, findings: str, next_steps: str) -> dict:
         """Keep the note locally first, then copy it to the Идеи tab (retried on later calls)."""
         if not idea.strip():
@@ -549,6 +624,17 @@ class TaskStore:
                              [r["seq"] for r in rows])
         except Exception as e:
             log.warning("idea notes stay local for now: %s", e)
+
+
+def _next_occurrence(every: str, day: int, after: date) -> date:
+    """The first date of the rule that is later than `after`."""
+    if every == "week":                     # day: 0 = Monday … 6 = Sunday
+        return after + timedelta(days=(day - after.weekday()) % 7 or 7)
+    d = month_day(after.year, after.month, day)
+    if d > after:
+        return d
+    y, m = (after.year + 1, 1) if after.month == 12 else (after.year, after.month + 1)
+    return month_day(y, m, day)
 
 
 def _norm_time(v: Any) -> str | None:
