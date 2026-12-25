@@ -14,6 +14,8 @@ Built on Hermes Agent (pinned v2026.9.24) with a model reached through OpenRoute
 
 **Creative sessions:** [docs/CREATIVE.md](docs/CREATIVE.md): ideas and worked-out texts written by a second, stronger model.
 
+**Knowledge cards:** [docs/CARDS.md](docs/CARDS.md): what the owner says about people, companies and ongoing matters is kept as text files in an Obsidian vault on the server. Facts are written only from his own words, checked against the stored messages, and the assistant asks when it is not sure.
+
 **Changes after the first month of use:** [docs/MONTH_ONE.md](docs/MONTH_ONE.md): days in words resolved by code, notes, repeating tasks, a calculator, messages and rewrites that learn the owner's tone, and no English frame around scheduled messages. Install and check steps are there.
 
 **Legal support (build step 1, legal answers):** [docs/LEGAL.md](docs/LEGAL.md): a legal question is answered by a stronger model from the text of the law, every quote and every counted number is checked by code, and a model from another vendor attacks the answer before the owner sees it. The doc covers how an answer is made, install, first checks, dry-run tests, the delivery check and what the checks do not cover.
@@ -48,10 +50,10 @@ Hermes cron ──► fresh session per job ──► morning-plan / evening-sum
 | `SOUL.md` | Persona and rules (system prompt) |
 | `config.yaml` | Hermes settings: model, time zone, toolsets, MCP servers, STT |
 | `distribution.yaml` | Hermes profile manifest |
-| `skills/` | Installed: `secretary-capture`, `morning-plan`, `evening-summary`, `monthly-report`, `yclients-reports`, `daily-feed`, `daily-results`, `creative-session`, `write-message`, `legal-support`, `first-run` |
+| `skills/` | Installed: `secretary-capture`, `morning-plan`, `evening-summary`, `monthly-report`, `yclients-reports`, `daily-feed`, `daily-results`, `creative-session`, `write-message`, `knowledge-cards`, `legal-support`, `first-run` |
 | `collector/` | `secretary_export.py`: the file writer an outside YCLIENTS collector uses in browser mode. Not installed in the image |
 | `skills-p1/` | Written but not installed: `idea-brainstorm` (needs web access; see its README) |
-| `tools/` | Python package: MCP servers `tasks`, `booking_reports`, `creative` and `legal`, glossary fix for STT, `secretary-ops` operator CLI, tests |
+| `tools/` | Python package: MCP servers `tasks`, `booking_reports`, `creative`, `legal` and `cards`, glossary fix for STT, `secretary-ops` operator CLI, tests |
 | `config/` | Examples of the client settings and glossary |
 | `docker/`, `docker-compose.yml` | Image on top of the official Hermes image; start-up hook that installs the profile |
 | `scripts/` | `create_cron.sh` (schedules), `backup.sh`, `cost_line.sh`, `legal_delivery_test.sh` (a test, see docs/LEGAL.md) |

@@ -556,7 +556,7 @@ class TaskStore:
         out = []
         for r in self._db.execute("SELECT seq, ts, text, topic FROM notes ORDER BY seq DESC"):
             hay = (r["text"] + " " + (r["topic"] or "")).lower()
-            if all(w[:5] in hay for w in words):        # by word stems: «покерный клуб» finds «покерном клубе»
+            if all(w[:5] in hay for w in words):        # by word stems: «теннисный клуб» finds «теннисном клубе»
                 out.append({"n": r["seq"], "saved": r["ts"], "text": r["text"], "topic": r["topic"] or ""})
             if len(out) >= limit:
                 break

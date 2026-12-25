@@ -54,6 +54,12 @@ legal:
   daily_limit_usd: 15                        # no model call once today's legal spend reaches it; 0 = no limit
   extra_sites: []                            # sites allowed on top of the built-in list
 
+# Knowledge cards about people, companies and matters (docs/CARDS.md). All optional.
+# cards:
+#   vault_dir: ""               # empty: the folder `vault` inside data_dir
+#   quote_window_minutes: 180   # how far back the owner's words are looked for before a fact is written
+#   index_limit: 200            # cards listed in the index the assistant picks from
+
 reports:
   return_window_months: 2      # Y6: return rate over two months
   other_window_months: 1       # other metrics over the last month

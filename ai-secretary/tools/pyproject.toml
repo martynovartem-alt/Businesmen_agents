@@ -23,6 +23,7 @@ secretary-ops = "secretary_tools.ops:main"
 secretary-creative-mcp = "secretary_tools.creative.server:main"
 secretary-competitors-mcp = "secretary_tools.competitors.server:main"
 secretary-legal-mcp = "secretary_tools.legal.server:main"
+secretary-cards-mcp = "secretary_tools.cards.server:main"
 
 [build-system]
 requires = ["setuptools>=68"]

@@ -146,9 +146,9 @@ def find_tasks(query: str = "", statuses: list[str] | None = None,
 @mcp.tool()
 @safe
 def save_note(text: str, topic: str = "") -> dict:
-    """Keep a fact that is not a thing to do: the outcome of a talk, a price he agreed, terms, a doubt.
+    """Keep a fact that is not a thing to do and belongs to no person, company or matter (those go to cards, skill knowledge-cards).
 
-    «С Широ обсудили, цена обучения 90 т.р.» is a note. A note never shows in a plan and never moves to
+    «Код от склада 4512» is a note. A note never shows in a plan and never moves to
     tomorrow. `topic` is a word or two to find it by (a person, a project). Confirm with «Записал заметку: …».
     """
     return {"ok": True, "note": store().save_note(text, topic)}
@@ -165,7 +165,7 @@ def find_notes(query: str = "", limit: int = 20) -> dict:
 @safe
 def add_repeat(text: str, every: Literal["month", "week"], day: int, due_time: str | None = None,
                person: str | None = None) -> dict:
-    """A task that comes back by itself: «аренда 23-го каждого месяца», «каждый понедельник планёрка».
+    """A task that comes back by itself: «аренда 5-го каждого месяца», «каждый понедельник планёрка».
 
     every="month": `day` is the day of the month, 1-31 (a short month uses its last day).
     every="week": `day` is 0 for Monday up to 6 for Sunday.
@@ -193,7 +193,7 @@ def stop_repeat(repeat_id: int) -> dict:
 
 class CalcLine(BaseModel):
     label: str = Field(description="What this line is, in Russian: «Выручка за смену», «Доля мастера».")
-    expr: str = Field(description="Arithmetic with numbers only: «12 × 2000», «24000 × 40%», «(69500 + 64500) / 50». "
+    expr: str = Field(description="Arithmetic with numbers only: «8 × 1500», «12000 × 30%», «(48000 + 52000) / 40». "
                                   "A percent sign means a hundredth. No words, no names of earlier lines.")
 
 

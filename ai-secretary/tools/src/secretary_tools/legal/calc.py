@@ -43,7 +43,7 @@ def fmt(value: Decimal) -> str:
 
 
 def evaluate(expr: str) -> Decimal:
-    """A plain arithmetic line as the owner would say it: «15 × 12 × 2 000 × 70% × 40%», «(69 500 + 64 500) / 50».
+    """A plain arithmetic line as the owner would say it: «6 × 9 × 1 500 × 60% × 30%», «(48 000 + 52 000) / 40».
 
     Only numbers, + − × / and brackets. A percent sign means a hundredth: 40% is 0.4.
     """
@@ -51,7 +51,7 @@ def evaluate(expr: str) -> Decimal:
     if not s or len(s) > 300:
         raise CalcError("the expression is empty or too long")
     s = s.replace("−", "-").replace("–", "-").replace("—", "-").replace("÷", "/").replace(":", "/").replace("×", "*")
-    s = re.sub(r"(?<=[\d)%])\s*[xхXХ]\s*(?=[\d(])", "*", s)          # «12 х 2000», Latin or Cyrillic
+    s = re.sub(r"(?<=[\d)%])\s*[xхXХ]\s*(?=[\d(])", "*", s)          # «8 х 1500», Latin or Cyrillic
     s = re.sub(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))", "", s)       # «2 000» -> 2000
     s = re.sub(r"(?<=\d),(?=\d)", ".", s)
     s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", s)

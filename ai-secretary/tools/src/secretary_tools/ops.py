@@ -12,6 +12,9 @@
   secretary-ops legal-spend            legal support: calls, tokens, cached share and cost
   secretary-ops legal-jobs             legal support: one line per job, numbers only; --show L-0001 prints one answer
   secretary-ops legal-replay           legal dry run: prepared drafts through the checks and the examiner
+  secretary-ops cards                  knowledge cards: one line per card; --show "Name" prints one card
+  secretary-ops cards-check            knowledge cards: is the folder readable, is the owner known, can writes work
+  secretary-ops cards-import           knowledge cards: load cards the operator reviewed (--file, --dry-run)
   secretary-ops stats                  task-store success measures
 
 Run as root (`docker compose exec` does), these commands first switch to the user
@@ -380,6 +383,98 @@ def cmd_stats(cfg, a):
     print(json.dumps(TaskStore(cfg, wb).stats(a.days), ensure_ascii=False, indent=1))
 
 
+def cmd_cards(cfg, a):
+    """One line per card, or one card in full. Shown on the operator's terminal only."""
+    from .cards.store import CardError, Vault
+    v = Vault(cfg)
+    if a.show:
+        try:
+            card = v.one(a.show)
+        except CardError as e:
+            sys.exit(str(e))
+        print(card.render())
+        return
+    cards = sorted(v.all(), key=lambda c: (c.kind, c.title))
+    if not cards:
+        print(f"no cards yet in {v.root}")
+    for c in cards:
+        print(f"{c.kind:8} {c.updated:%Y-%m-%d} {sum(1 for f in c.facts if not f.struck):>3} facts  {c.title}  ({c.description[:60]})")
+    for path, why in v.unreadable:
+        print(f"UNREADABLE {path}: {why}")
+
+
+def cmd_cards_check(cfg, a):
+    """Can a fact be written when the owner states one? Prints no IDs and no card text."""
+    from .cards import who
+    from .cards.store import KINDS, Vault
+    from .config import _hermes_home
+    v = Vault(cfg)
+    cards, ok = v.all(), True
+    print(f"vault folder:        {v.root}")
+    print("cards:               " + ", ".join(f"{sum(1 for c in cards if c.kind == k)} {k}" for k in KINDS))
+    for path, why in v.unreadable:
+        ok = False
+        print(f"UNREADABLE           {path}: {why}")
+    owner = who.owner_id()
+    print(f"owner's ID:          {'set' if owner else 'NOT SET (TELEGRAM_HOME_CHANNEL or SECRETARY_OWNER_ID)'}")
+    db = _hermes_home() / "state.db"
+    print(f"message store:       {'found' if db.exists() else 'NOT FOUND'} ({db})")
+    age = None
+    try:
+        age = who.last_owner_message_age(db)
+    except Exception as e:
+        print(f"message store:       cannot be read ({type(e).__name__}: {e})")
+    if age is None:
+        ok = False
+        print("owner's last message: none found under this ID. Writes will be refused until the ID matches his chat.")
+    else:
+        print(f"owner's last message: {age / 3600:.1f} hours ago")
+    print("RESULT: " + ("facts the owner states can be written" if ok and owner else "NOT READY, see the lines above"))
+    if not (ok and owner):
+        sys.exit(1)
+
+
+def cmd_cards_import(cfg, a):
+    """Load cards from a JSON file the operator has reviewed. Existing cards get only the facts they lack."""
+    from .cards.store import CardError, Vault
+    from .sheets import parse_date
+    data = json.loads(Path(a.file).read_text(encoding="utf-8"))
+    v = Vault(cfg)
+    made = added = skipped = 0
+    cards, was_there = [], {}
+    for c in data.get("cards", []):             # every card first, so a fact can link to a card further down the file
+        was_there[c["title"]] = bool(v.lookup(c["title"]))
+        if not was_there[c["title"]] and not a.dry_run:
+            try:
+                made += v.create(c["title"], c.get("kind", ""), c.get("about", ""), c.get("other_names"))
+            except CardError as e:
+                skipped += 1
+                print(f"SKIPPED {c['title']}: {e}")
+                continue
+        elif not was_there[c["title"]] and not c.get("facts"):
+            print(f"NEW    {c['title']}: (no facts yet)")
+        cards.append(c)
+    for c in cards:
+        exists = was_there[c["title"]]
+        for i, f in enumerate(c.get("facts") or []):
+            day = parse_date(f.get("date"))
+            source = f.get("source") or "источник: загружено оператором"
+            if a.dry_run:
+                print(f"{'add to' if exists or i else 'NEW   '} {c['title']}: {f['text'][:80]}")
+                continue
+            try:
+                r = v.add_fact(c["title"], f["text"], source, kind=c.get("kind", ""), description=c.get("about", ""),
+                               aliases=c.get("other_names"), links=f.get("links"), new_card=True, day=day)
+            except CardError as e:
+                skipped += 1
+                print(f"SKIPPED {c['title']}: {e}")
+                continue
+            added += not r.get("already_there")
+            skipped += bool(r.get("already_there"))
+    if not a.dry_run:
+        print(f"cards created: {made}, facts added: {added}, skipped: {skipped}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="secretary-ops")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -399,6 +494,9 @@ def main() -> None:
     p = sub.add_parser("legal-replay"); p.add_argument("--file", required=True)
     p.add_argument("--only", action="append"); p.add_argument("--no-examiner", action="store_true")
     p.add_argument("--show-text", action="store_true")
+    p = sub.add_parser("cards"); p.add_argument("--show")
+    sub.add_parser("cards-check")
+    p = sub.add_parser("cards-import"); p.add_argument("--file", required=True); p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("stats"); p.add_argument("--days", type=int, default=30)
     a = ap.parse_args()
     cfg = load_config()
@@ -407,6 +505,7 @@ def main() -> None:
      "finance-refused": cmd_finance_refused, "import-check": cmd_import_check, "fixture-check": cmd_fixture_check,
      "pii-scan": cmd_pii_scan, "competitors-probe": cmd_competitors_probe, "legal-probe": cmd_legal_probe,
      "legal-spend": cmd_legal_spend, "legal-jobs": cmd_legal_jobs, "legal-replay": cmd_legal_replay,
+     "cards": cmd_cards, "cards-check": cmd_cards_check, "cards-import": cmd_cards_import,
      "stats": cmd_stats}[a.cmd](cfg, a)
 
 

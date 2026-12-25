@@ -33,7 +33,8 @@ Not secret, but wrong values send messages to the wrong place or nowhere.
 | Variable | What it is | Where to get it |
 |---|---|---|
 | `TELEGRAM_ALLOWED_USERS` | Numeric Telegram IDs allowed to talk to the bot, separated by commas. The client's ID, plus yours during the first week | each person: @userinfobot → Start |
-| `TELEGRAM_HOME_CHANNEL` | Chat that receives the scheduled messages. The client's numeric ID | same as above |
+| `TELEGRAM_HOME_CHANNEL` | Chat that receives the scheduled messages. The client's numeric ID. Knowledge cards are written only from messages sent by this ID (docs/CARDS.md) | same as above |
+| `SECRETARY_OWNER_ID` | Optional. The client's numeric ID, only when the scheduled messages go to a different chat than his own | same as above |
 | `OPERATOR_ALERT_CHAT` | Your own chat for failure notices and the weekly cost line. A private group with you and the bot; the ID is a negative number | send `/start` in that group, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` and read `"chat":{"id":…}`. Details in SETUP_VM.md §7 |
 | `SECRETARY_SHEET_ID` | The client's Google Sheet. Empty means tasks stay local until you set it | the long part of the sheet address between `/d/` and `/edit` |
 

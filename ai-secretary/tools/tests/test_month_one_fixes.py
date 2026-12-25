@@ -46,9 +46,9 @@ def test_tasks_take_the_word_not_a_date(store):
 
 
 def test_note_is_kept_and_never_planned(store):
-    store.save_note("С Широ обсудили: цена обучения 90 т.р.", "Широ")
+    store.save_note("Код от склада 4512, ключ у охраны", "склад")
     store.save_note("Поставщик даёт скидку от 50 штук")
-    assert [n["text"] for n in store.find_notes("широ обучение")] == ["С Широ обсудили: цена обучения 90 т.р."]
+    assert [n["text"] for n in store.find_notes("склада ключ")] == ["Код от склада 4512, ключ у охраны"]
     assert len(store.find_notes()) == 2
     assert store.find_notes("аренда") == []
     plan = store.day_plan(TUE)
@@ -58,10 +58,10 @@ def test_note_is_kept_and_never_planned(store):
 
 
 def test_monthly_repeat_makes_ordinary_tasks_once(store):
-    r = store.add_repeat("Оплатить аренду", "month", 23, due_time="12")
+    r = store.add_repeat("Оплатить аренду", "month", 20, due_time="12")
     tasks = store.all_local()
-    assert [(t.text, t.due_date, t.due_time) for t in tasks] == [("Оплатить аренду", date(2026, 12, 23), "12:00")]
-    assert r["next_not_yet_created"] == "2027-01-23"
+    assert [(t.text, t.due_date, t.due_time) for t in tasks] == [("Оплатить аренду", date(2026, 12, 20), "12:00")]
+    assert r["next_not_yet_created"] == "2027-01-20"
     store.materialise_repeats(); store.find("аренду"); store.day_plan(TUE)      # called often, nothing doubles
     assert len(store.all_local()) == 1
     assert store.stop_repeat(r["repeat_id"]) and store.list_repeats() == []
@@ -79,8 +79,8 @@ def test_repeat_on_a_short_month_and_weekly(store):
 
 
 @pytest.mark.parametrize("expr, result", [
-    ("15 × 12 × 2 000 × 70% × 40%", "100 800"), ("12 х 2000 * 0,4", "9 600"),
-    ("(69 500 + 64 500) / 50", "2 680"), ("100 − 30", "70"), ("1/3", "0,33"),
+    ("6 × 9 × 1 500 × 60% × 30%", "14 580"), ("8 х 1500 * 0,3", "3 600"),
+    ("(48 000 + 52 000) / 40", "2 500"), ("100 − 30", "70"), ("1/3", "0,33"),
 ])
 def test_expression_is_counted_by_code(expr, result):
     assert fmt(evaluate(expr)) == result
@@ -99,13 +99,13 @@ def test_task_tools_for_the_chat(monkeypatch, tmp_path):
     names = [t.name for t in asyncio.run(server.mcp.list_tools())]
     for n in ("save_note", "find_notes", "add_repeat", "list_repeats", "stop_repeat", "calculate"):
         assert n in names
-    out = server.calculate([server.CalcLine(label="Выручка", expr="12 × 2000"), server.CalcLine(label="Доля", expr="24000 × 40%")])
-    assert out["text"] == "Выручка: 12 × 2000 = 24 000\nДоля: 24000 × 40% = 9 600"
+    out = server.calculate([server.CalcLine(label="Выручка", expr="8 × 1500"), server.CalcLine(label="Доля", expr="12000 × 30%")])
+    assert out["text"] == "Выручка: 8 × 1500 = 12 000\nДоля: 12000 × 30% = 3 600"
     assert server.calculate([server.CalcLine(label="x", expr="два плюс два")])["ok"] is False
 
 
 # ---------------------------------------------------------------- texts in his voice
-def model(seen, text="Аня, привет. Пришли, пожалуйста, график на январь до пятницы."):
+def model(seen, text="Лена, привет. Пришли, пожалуйста, график на январь до пятницы."):
     def handle(request):
         if request.method == "GET":
             return httpx.Response(200, json={"data": [{"id": "anthropic/claude-opus-5.5", "supported_parameters": ["temperature"]}]})
@@ -126,18 +126,18 @@ def test_message_carries_what_was_learnt_about_his_tone(writer):
     assert w.remember(rule="Без восклицательных знаков")["rules"] == 1
     w.remember(rule="Без восклицательных знаков")                       # the same remark twice is one rule
     w.remember(example="Коллеги, в субботу турнир. Начало в 12, жду всех к 11:30.")
-    out = w.write("message", "напомнить Ане прислать график на январь до пятницы", to="Аня, администратор")
-    assert out["ok"] and out["text"].startswith("Аня") and out["style_used"] == 2
+    out = w.write("message", "напомнить Лене прислать график на январь до пятницы", to="Лена, администратор")
+    assert out["ok"] and out["text"].startswith("Лена") and out["style_used"] == 2
     sent = seen[0]["messages"][1]["content"]
     assert "Без восклицательных знаков" in sent and sent.count("Без восклицательных") == 1
-    assert "Коллеги, в субботу турнир" in sent and "КОМУ: Аня, администратор" in sent
-    assert "напомнить Ане прислать график" in sent
+    assert "Коллеги, в субботу турнир" in sent and "КОМУ: Лена, администратор" in sent
+    assert "напомнить Лене прислать график" in sent
     assert "never send it" in out["instruction"] and "NOTHING else" in out["instruction"]
 
 
 def test_rewrite_keeps_source_and_wishes_apart(writer):
     w, seen = writer
-    out = w.write("rewrite", "Друзья! 20 декабря турнир по покеру. Призы.", wishes="короче и без «друзья»")
+    out = w.write("rewrite", "Друзья! 20 декабря турнир по теннису. Призы.", wishes="короче и без «друзья»")
     assert out["ok"]
     sent = seen[0]["messages"][1]["content"]
     assert sent.index("ИСХОДНЫЙ ТЕКСТ") < sent.index("ЕГО ПОЖЕЛАНИЯ") and "короче и без «друзья»" in sent

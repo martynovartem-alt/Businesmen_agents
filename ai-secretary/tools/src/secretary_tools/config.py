@@ -93,6 +93,14 @@ class LegalSettings:
 
 
 @dataclass
+class CardsSettings:
+    """Knowledge cards about people, companies and matters (cards/)."""
+    vault_dir: str = ""                 # empty: the folder `vault` inside data_dir
+    quote_window_minutes: int = 180     # how far back the owner's words are looked for before a fact is written
+    index_limit: int = 200              # cards listed in the index the assistant picks from
+
+
+@dataclass
 class ClientConfig:
     client_name: str = "client"
     timezone: str = "Europe/Moscow"
@@ -108,6 +116,7 @@ class ClientConfig:
     creative: CreativeSettings = field(default_factory=CreativeSettings)
     competitors: CompetitorSettings = field(default_factory=CompetitorSettings)
     legal: LegalSettings = field(default_factory=LegalSettings)
+    cards: CardsSettings = field(default_factory=CardsSettings)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -172,6 +181,10 @@ def load_config(path: str | os.PathLike | None = None) -> ClientConfig:
                               prompt_caching=bool(lg.get("prompt_caching", True)),
                               daily_limit_usd=float(lg.get("daily_limit_usd", 15.0)),
                               extra_sites=[str(x) for x in (lg.get("extra_sites") or [])])
+    ca = raw.get("cards", {}) or {}
+    cfg.cards = CardsSettings(vault_dir=os.path.expandvars(str(ca.get("vault_dir", ""))),
+                              quote_window_minutes=int(ca.get("quote_window_minutes", 180)),
+                              index_limit=int(ca.get("index_limit", 200)))
     r = raw.get("reports", {}) or {}
     cfg.reports = ReportSettings(**{k: v for k, v in r.items() if k in ReportSettings.__dataclass_fields__})
 

@@ -48,7 +48,7 @@ def write_text(kind: Literal["message", "rewrite"], material: str, wishes: str =
     """Write a text the owner will send or post himself, in his own voice, with the stronger writing model.
 
     kind="message": a message to a person or to his team. `material` is what he wants to say, in his own
-    words, whole; `to` is who it is for («Аня, администратор», «партнёр, покерный клуб», «команда»).
+    words, whole; `to` is who it is for («Лена, администратор», «партнёр, теннисный клуб», «команда»).
     kind="rewrite": a post, an announcement or a description to shorten, enliven or reword. `material` is
     the source text, whole; `wishes` is what he asked for («короче», «более продающий», «без слова …»).
     The tool adds what it has learnt about his tone by itself. If `ok` is true, follow `instruction`.
@@ -62,7 +62,7 @@ def style_remember(rule: str = "", example: str = "") -> dict:
     """Remember how the owner wants his texts written, so the next one needs fewer tries.
 
     `rule`: his remark about a draft, as one general sentence in Russian («Без описаний атмосферы: сразу
-    к делу», «Не писать про падения и неудачи»). `example`: a finished text he accepted, whole.
+    к делу», «Не писать про скидки»). `example`: a finished text he accepted, whole.
     Save a rule when he corrects a draft, an example when he accepts one. Never save facts about people.
     """
     return writer().remember(rule, example)

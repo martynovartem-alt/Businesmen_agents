@@ -1,6 +1,6 @@
 ---
 name: write-message
-description: Use when the owner wants a text he will send or post himself - a message to a person or to his team ("напиши Ане, что...", "составь сообщение партнёру", "как ответить...", "напомни Диме про договор" when he wants the wording), or a rewrite of a text he pasted ("перепиши", "сократи", "сделай живее", "сделай продающим", "поправь пост", "переведи на человеческий"). Also when he corrects such a text ("короче", "убери про...", "не так официально"). Not for inventing an event or a campaign from nothing - that is creative-session.
+description: Use when the owner wants a text he will send or post himself - a message to a person or to his team ("напиши Лене, что...", "составь сообщение партнёру", "как ответить...", "напомни Диме про договор" when he wants the wording), or a rewrite of a text he pasted ("перепиши", "сократи", "сделай живее", "сделай продающим", "поправь пост", "переведи на человеческий"). Also when he corrects such a text ("короче", "убери про...", "не так официально"). Not for inventing an event or a campaign from nothing - that is creative-session.
 ---
 
 # Messages and rewrites in his voice
@@ -12,7 +12,7 @@ text yourself and you never send it to anyone.
 
 ## 1. Which kind
 - **A message to someone** → `write_text(kind="message", material=<what he wants to say, in his own words, whole>, to=<who it is for>)`.
-  `to` is a name and a role if you know it («Аня, администратор»; «Широ, партнёр»; «команда»). Spell names by the glossary.
+  `to` is a name and a role («Лена, администратор»; «Марат, партнёр»; «команда»). Take the role from the person's card (`card_find`) when there is one. Spell names by the glossary.
 - **A text he pasted** (a post, an announcement, a description) → `write_text(kind="rewrite", material=<the pasted text, whole and unchanged>, wishes=<what he asked for>)`.
   A pasted text with «перепиши», «сократи» or «поправь» is never a task. Do not call `add_tasks` for it.
 
@@ -24,19 +24,18 @@ Otherwise write at once: a draft he can correct is faster for him than a questio
 ## 3. The draft is a message of its own
 He copies the draft and forwards it, so the message that carries it holds the draft and nothing else.
 1. Before you call `write_text`, send your own words as a message of its own, in the same turn:
-   «Текст для Ани, сейчас пришлю. Отправь сам.» If you saved a task in this turn, its confirmation goes
-   in this message too: «Записал: жду от Ани график, срок пт 01.01. Текст для неё следующим сообщением.»
+   «Текст для Лены, сейчас пришлю. Отправь сам.» If you saved a task in this turn, its confirmation goes
+   in this message too: «Записал: жду от Лены график, срок пт 01.01. Текст для неё следующим сообщением.»
 2. Call `write_text`.
 3. Your final reply is `text` exactly as it is. No line before it, no line after it, no quotes, no
    «Вариант:», no question. The same holds for every corrected draft.
 No comments on the text, no second variant, no advice.
 
 ## 4. He corrects: this is how the tone is learnt
-When he asks for a change («короче», «убери про падения», «не так сладко», «без восклицаний»):
+When he asks for a change («короче», «убери про скидки», «не так сладко», «без восклицаний»):
 1. Call `write_text` again with the SAME `material` and all his remarks so far in `wishes`.
 2. If the remark is about how he wants texts in general, and not about this one fact, save it:
-   `style_remember(rule=<one general sentence in Russian>)`. «Убери про падения» → «Не писать про падения
-   и неудачи». «Короче» → «Посты короче: до пяти-шести строк». A remark about one fact («турнир не в
+   `style_remember(rule=<one general sentence in Russian>)`. «Убери про скидки» → «Не писать про скидки». «Короче» → «Посты короче: до пяти-шести строк». A remark about one fact («турнир не в
    субботу, а в воскресенье») is not a rule: do not save it.
 
 When he accepts the text («да», «так лучше», «отлично», «отправил», or he just moves on with thanks),

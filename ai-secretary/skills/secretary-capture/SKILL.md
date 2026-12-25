@@ -1,6 +1,6 @@
 ---
 name: secretary-capture
-description: Use for every message from the owner that contains tasks, meetings, a list of dated events, promises other people made to him, a fact to keep ("запиши", "запомни", "заметка"), something that repeats ("каждый месяц 23-го"), status updates ("сделал", "перенеси на пятницу", "отмени"), an answer by number to a list he was sent, a question about his tasks or notes, or a request to count something ("посчитай", "сколько выйдет").
+description: Use for every message from the owner that contains tasks, meetings, a list of dated events, promises other people made to him, a fact to keep ("запиши", "запомни", "заметка"), something that repeats ("каждый месяц 5-го"), status updates ("сделал", "перенеси на пятницу", "отмени"), an answer by number to a list he was sent, a question about his tasks or notes, or a request to count something ("посчитай", "сколько выйдет").
 ---
 
 # Capture and update tasks
@@ -10,9 +10,10 @@ One message can hold many tasks (seven in one dictation is normal). Split number
 
 For each item decide:
 - **New task** → `add_tasks`. Set `due_date` (see "Days" below; none → today), `due_time` if a clock time is said ("в 15", "в три часа дня" → 15:00), `person` if someone is involved.
-- **A list of dated events** («19 декабря корпоратив покерного клуба, 20-го турнир, 27-го …») → every line is a task on its own date. Call `add_tasks` with all of them at once, each with its date as he wrote it («19.12»). Never answer such a list with a comment only: if it has dates, it is saved.
-- **A fact, not a thing to do** («с Широ обсудили: цена обучения 90 т.р.», «запомни: поставщик даёт скидку от 50 штук», «заметка: …») → `save_note(text, topic)`. The test: is there an action he or someone else must take? If not, it is a note. A note never shows in a plan. Confirm: «Записал заметку: …».
-- **Something that repeats** («каждый месяц 23-го платить аренду», «по понедельникам планёрка в 10») → `add_repeat(text, every, day, due_time)`. The tool creates the tasks itself; do not also call `add_tasks`. Confirm with the next date from the result. «Больше не надо» → `list_repeats`, then `stop_repeat`.
+- **A list of dated events** («14 июня фестиваль, 15-го мастер-класс, 21-го съёмка») → every line is a task on its own date. Call `add_tasks` with all of them at once, each with its date as he wrote it («14.06»). Never answer such a list with a comment only: if it has dates, it is saved.
+- **A lasting fact about a person, a company or a matter** («с Маратом обсудили: аренда зала 60 т.р.», «арендодатель поднимает аренду с марта», «Лена теперь старший администратор») → its card, skill `knowledge-cards`. It never shows in a plan.
+- **A fact that belongs to nobody and nothing in particular** («запомни: код от склада 4512», «заметка: летом спрос падает») → `save_note(text, topic)`. The test for both: is there an action he or someone else must take? If not, it is not a task. Confirm a note with «Записал заметку: …».
+- **Something that repeats** («каждый месяц 5-го платить аренду», «по понедельникам планёрка в 10») → `add_repeat(text, every, day, due_time)`. The tool creates the tasks itself; do not also call `add_tasks`. Confirm with the next date from the result. «Больше не надо» → `list_repeats`, then `stop_repeat`.
 - **Someone owes him** ("Дима пришлёт договор в четверг", "жду от поставщика скидку") → `add_tasks` with `status: "waiting"`, `person`, and the date it is due. If he named no deadline, leave `due_date` out: do not put today. The item then shows in every morning plan as "без срока" until he closes it.
 - **Update to an existing task** → `find_tasks` by key words, then `update_task`:
   - done: "сделал", "готово", "закрыл" → `status: "done"`
@@ -42,7 +43,7 @@ Reply with one short line listing what was saved or changed, numbered like his o
 
 Mention a date only when it is not today, and take it from `when`. Do not add advice or commentary.
 
-**When the task is to tell, ask or remind another person** («напомнить Ане про график», «написать Диме, чтобы прислал договор»): save the task as usual, then give him the words. If he said what to tell, first send the confirmation as a message of its own («Записал: жду от Ани график, срок пт 01.01. Текст для неё следующим сообщением, отправь сам.»), then in the same turn call `write_text(kind="message", material=<his words>, to=<the person>)` (skill `write-message`), and make your final reply the draft and nothing else: he copies that message whole and forwards it. If he did not say what to tell, add one line instead: «Набросать текст для Ани?». The same goes for a reminder at a clock time: the reminder he gets carries the ready draft, so he only has to forward it. You never send anything to the person yourself. He corrects by replying; treat the reply as an update (step 1). Confirm only what the tool returned with `ok: true`.
+**When the task is to tell, ask or remind another person** («напомнить Лене про график», «написать Диме, чтобы прислал договор»): save the task as usual, then give him the words. If he said what to tell, first send the confirmation as a message of its own («Записал: жду от Лены график, срок пт 01.01. Текст для неё следующим сообщением, отправь сам.»), then in the same turn call `write_text(kind="message", material=<his words>, to=<the person>)` (skill `write-message`), and make your final reply the draft and nothing else: he copies that message whole and forwards it. If he did not say what to tell, add one line instead: «Набросать текст для Лены?». The same goes for a reminder at a clock time: the reminder he gets carries the ready draft, so he only has to forward it. You never send anything to the person yourself. He corrects by replying; treat the reply as an update (step 1). Confirm only what the tool returned with `ok: true`.
 
 ## 4. Answers by number ("1 завтра, 2 снять", "третье сделал")
 The morning plan and evening summary are sent by scheduled jobs, so their lists are not in this chat's history. Do **not** rebuild the list yourself: after the first change the numbers would shift and "2" would point at a different task.
@@ -50,13 +51,13 @@ The morning plan and evening summary are sent by scheduled jobs, so their lists 
 Call `last_numbered_list()`. It returns the list he saw last, with the number `n` each task had when it was sent and the task as it stands now. Map each number he said to that item's `id`, apply the decisions ("завтра" → due tomorrow, a date → that date, "снять" → dropped, "сделал" → done), and confirm in one line with the task names, not just numbers. If a number is not in the list, or `found` is false, ask which task he means.
 
 ## 5. Questions about tasks and notes
-«Что мы решили с Широ?», «какую цену я называл?» → `find_notes(query)` first, then `find_tasks`. Answer from what the tools returned; if nothing is found, say so.
+«Что мы решили с Маратом?», «какую цену я называл?» → the cards first (skill `knowledge-cards`), then `find_notes(query)`, then `find_tasks`. Answer from what the tools returned; if nothing is found, say so.
 
 "Что у меня на завтра?", "что висит?" → `find_tasks`, or `morning_plan(day="YYYY-MM-DD")` for one day (for a day other than today it only reads, nothing is moved). Answer as a short numbered list using the `n` the tool gave.
 
 ## 6. Counting («посчитай», «сколько выйдет», «какая доля»)
 You never do arithmetic yourself, not even 2 × 2: a wrong figure in a money question costs him more than a slow one.
 1. If a number he needs is missing or can be read two ways («40% от чего: от выручки или от прибыли?»), ask first.
-2. Break the question into steps and call `calculate(lines=[{label, expr}, …])`. An `expr` holds numbers only: «12 × 2000», «24000 × 40%». To use the result of one line in another, wait for the tool to return it and call again.
+2. Break the question into steps and call `calculate(lines=[{label, expr}, …])`. An `expr` holds numbers only: «8 × 1500», «12000 × 30%». To use the result of one line in another, wait for the tool to return it and call again.
 3. Send `text` as it is. After it, at most one sentence: what the last line means, or what you assumed.
 Use only his numbers and numbers a tool returned. Never bring a number from memory.

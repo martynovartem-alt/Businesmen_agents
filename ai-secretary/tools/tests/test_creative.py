@@ -32,14 +32,14 @@ def make(cfg, monkeypatch):
 def test_each_step_sends_only_the_brief_with_its_own_temperature(make):
     new, seen, cfg = make
     w = new([(200, "шесть идей")])
-    r = w.draft("options", "Придумай лигу по паделу", answers="для команды, 40 человек")
+    r = w.draft("options", "Придумай лигу по волейболу", answers="для команды, 40 человек")
     assert r["ok"] and r["text"] == "шесть идей" and r["model"] == "anthropic/claude-opus-5.5"
-    w.draft("develop", "Придумай лигу по паделу", chosen="Идея 3")
-    w.draft("critique", "Придумай лигу по паделу", material="Готовый текст")
+    w.draft("develop", "Придумай лигу по волейболу", chosen="Идея 3")
+    w.draft("critique", "Придумай лигу по волейболу", material="Готовый текст")
     assert [s["temperature"] for s in seen] == [1.0, 0.8, 0.3]
     assert all(s["model"] == "anthropic/claude-opus-5.5" and "tools" not in s for s in seen)
     assert seen[0]["_auth"] == "Bearer sk-or-test"
-    assert seen[0]["messages"][1]["content"] == ("ЗАДАЧА:\nПридумай лигу по паделу\n\n"
+    assert seen[0]["messages"][1]["content"] == ("ЗАДАЧА:\nПридумай лигу по волейболу\n\n"
                                                  "ОТВЕТЫ ЗАКАЗЧИКА НА ВОПРОСЫ:\nдля команды, 40 человек")
     assert "ВЫБРАННАЯ ИДЕЯ:\nИдея 3" in seen[1]["messages"][1]["content"]
     assert "ТЕКСТ НА ПРОВЕРКУ:\nГотовый текст" in seen[2]["messages"][1]["content"]
