@@ -46,12 +46,12 @@ What is stored can be read on the server:
 
 ```bash
 # show the rules and accepted texts learnt so far
-docker compose exec secretary sqlite3 /opt/data/secretary/data/creative.db "select seq, kind, text from style order by seq"
-# remove one entry by its number, when a rule was learnt by mistake
-docker compose exec secretary sqlite3 /opt/data/secretary/data/creative.db "delete from style where seq = 7"
+docker compose exec secretary python3 -c "import sqlite3; [print(r) for r in sqlite3.connect('/data/local/data/creative.db').execute('select seq, kind, text from style order by seq')]"
+# remove one entry by its number (here 7), when a rule was learnt by mistake
+docker compose exec secretary python3 -c "import sqlite3; c = sqlite3.connect('/data/local/data/creative.db'); c.execute('delete from style where seq = 7'); c.commit()"
 ```
 
-If the path differs on your server, `data_dir` in `client.yaml` says where the data folder is.
+`/data/local/data` is `data_dir` from `client.yaml`; on the VM the same folder is `data/local/data`.
 
 ## Install on a running server
 
