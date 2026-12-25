@@ -44,7 +44,9 @@ WRITE = {
                "Сохрани все факты: даты, время, цены, призы, названия. Не делай текст длиннее исходного, если он "
                "об этом не просил.",
 }
-WRITE_AFTER = ("Send `text` exactly as it is, after one short line of your own such as «Текст для Ани, отправь сам:». "
+WRITE_AFTER = ("Your reply now is `text` and NOTHING else: no line before it, no line after it, no quotes. He copies "
+               "the whole message and forwards it, so one extra word of yours spoils it. Anything you wanted to say "
+               "(what you saved, who the text is for) had to go in a message of its own before this call. "
                "You never send it to anyone yourself. If he then asks for a change, call write_text again with the "
                "change in `wishes` and the same `material`, and save his remark with style_remember(rule=…). When he "
                "accepts the text («так лучше», «отлично», «отправил»), call style_remember(example=<the final text>).")

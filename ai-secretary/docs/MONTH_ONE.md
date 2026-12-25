@@ -17,7 +17,7 @@ This page lists what was changed because of it, how to install the change and ho
 | A pasted list of dated events got a comment and was not saved | The capture skill: every dated line is a task on its date |
 | A pasted post with «перепиши» was saved as a task | The capture skill sends it to `write-message` |
 | A post took up to five tries. Messages to partners and staff were his second most frequent request | New skill `write-message` with tools `write_text`, `style_remember`, `style_show` (below) |
-| A task such as «напомнить Ане про график» left him to write the message himself | The assistant adds a ready draft for that person under the confirmation. It never sends anything itself |
+| A task such as «напомнить Ане про график» left him to write the message himself | The assistant sends a ready draft for that person as a message of its own, with nothing else in it, so he can copy and forward it. It never sends anything itself |
 
 Not done, by decision: pictures, web lookup and flight tracking. Three requests in the month.
 
@@ -81,7 +81,7 @@ docker compose exec secretary ls /opt/data/skills | grep write-message
 | «каждый месяц 23-го платить аренду» | One confirmation with the next date; «что на 23-е?» shows the task |
 | «посчитай: 15 мастеров, 12 клиентов в день, чек 2000, загрузка 70%, мне 40%» | Lines with results counted by the tool; one question first if something can be read two ways |
 | «придумай акцию на февраль» | Questions first, then six ideas from the writing model (`secretary-ops creative-spend` grows by one) |
-| «напиши Ане, чтобы прислала график на январь до пятницы» | «Текст для Ани, отправь сам:» and a short message |
+| «напиши Ане, чтобы прислала график на январь до пятницы» | Two messages: the confirmation first, then the text for Аня alone in its own message, ready to copy and forward |
 | «короче и без пожалуйста», then «отлично» | A new draft; one rule and one example in the `style` table |
 | Wait for the next scheduled message | No English header or footer around it |
 

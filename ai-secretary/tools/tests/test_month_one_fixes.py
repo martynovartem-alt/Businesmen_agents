@@ -132,7 +132,7 @@ def test_message_carries_what_was_learnt_about_his_tone(writer):
     assert "Без восклицательных знаков" in sent and sent.count("Без восклицательных") == 1
     assert "Коллеги, в субботу турнир" in sent and "КОМУ: Аня, администратор" in sent
     assert "напомнить Ане прислать график" in sent
-    assert "never send it" in out["instruction"]
+    assert "never send it" in out["instruction"] and "NOTHING else" in out["instruction"]
 
 
 def test_rewrite_keeps_source_and_wishes_apart(writer):
